@@ -1,5 +1,5 @@
 /**
- * Step 3 UI — Mood Selector, Expanded Soundtrack Hub (Search + Load More + Infinite Synth) & Video Settings
+ * Step 3 UI — Mood Selector, Expanded Soundtrack Hub (Single-Fetch Fix + Search + Load More + Synth)
  */
 
 import {
@@ -124,13 +124,13 @@ async function loadOnlineTracks(
   };
   renderAudioListOnly();
 
-  const { tracks, addedCount, hasMore, error } = await fetchOnlineTracksForMood(moodId, {
-    keyword,
-    append,
-    forceRefresh,
-  });
+  const { tracks, addedCount, hasMore, error, aborted } = await fetchOnlineTracksForMood(
+    moodId,
+    { keyword, append, forceRefresh }
+  );
 
-  // Guard against stale async responses if user changed mood or keyword mid-flight
+  // Ignore superseded requests that were cleanly aborted
+  if (aborted) return;
   if (getState().mood !== moodId || onlineTracksState.keyword !== keyword) return;
 
   onlineTracksState = {
@@ -313,7 +313,7 @@ function renderAudioListOnly() {
           <div class="audio-empty-note">
             <p>${escapeHtml(onlineTracksState.error || 'No online tracks loaded yet.')}</p>
             <div class="custom-audio-actions">
-              <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-online">
+              <button type="button" class="btn btn-secondary btn-sm" data-action="retry-online">
                 Try Again
               </button>
               <button type="button" class="btn btn-primary btn-sm" data-action="switch-audio-tab" data-tab="synth">
@@ -545,7 +545,12 @@ export function renderStepMood(state = getState()) {
 
   renderAudioListOnly();
 
-  if (onlineTracksState.moodId !== state.mood && !onlineTracksState.loading) {
+  // Only fetch online tracks when user is actually on Step 3, and only once per mood
+  if (
+    state.currentStep === 3 &&
+    onlineTracksState.moodId !== state.mood &&
+    !onlineTracksState.loading
+  ) {
     loadOnlineTracks(state.mood, { keyword: '' });
   }
 }
@@ -579,9 +584,17 @@ export function initStepMood() {
         const moodId = target.dataset.mood;
         if (moodId && moodId !== getState().mood) {
           stopAudioPreview();
-          onlineTracksState.keyword = '';
+          // Reset moodId so renderStepMood triggers exactly ONE fetch for the new mood
+          onlineTracksState = {
+            moodId: null,
+            keyword: '',
+            loading: false,
+            loadingMore: false,
+            hasMore: true,
+            tracks: [],
+            error: null,
+          };
           selectMood(moodId);
-          loadOnlineTracks(moodId, { keyword: '' });
         }
         break;
       }
@@ -606,6 +619,15 @@ export function initStepMood() {
       case 'clear-music-search':
         stopAudioPreview();
         loadOnlineTracks(getState().mood, { keyword: '', append: false, forceRefresh: false });
+        break;
+
+      case 'retry-online':
+        stopAudioPreview();
+        loadOnlineTracks(getState().mood, {
+          keyword: onlineTracksState.keyword,
+          append: false,
+          forceRefresh: false,
+        });
         break;
 
       case 'refresh-online':
@@ -691,7 +713,6 @@ export function initStepMood() {
     }
   });
 
-  // Trigger online keyword search on Enter key
   root.addEventListener('keydown', (e) => {
     if (e.target.id === 'online-music-search' && e.key === 'Enter') {
       e.preventDefault();
