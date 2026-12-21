@@ -1,35 +1,19 @@
 /**
- * MoodReel Entry Point — Iteration 1 (Foundation & Wizard Shell)
+ * MoodReel Entry Point — Iteration 2 (Upload + Organize Media Table)
  */
 
 import { initTheme } from './theme.js';
 import { getState, subscribe } from './state.js';
-import { initWizardNav, renderWizardChrome } from './ui/wizardNav.js';
+import {
+  initWizardNav,
+  renderWizardChrome,
+  registerStepValidator,
+} from './ui/wizardNav.js';
+import { initStepUpload, renderStepUploadSummary } from './ui/stepUpload.js';
+import { initStepOrganize, renderStepOrganize } from './ui/stepOrganize.js';
 
-function renderIterationPlaceholders() {
-  const mountPoints = [
-    {
-      id: 'step-upload-root',
-      headingId: 'step-1-heading',
-      title: 'Upload Your Photos & Videos',
-      subtitle:
-        'Everything stays 100% on your device. No server uploads, no artificial file count caps.',
-      badge: 'Coming in Iteration 2',
-      boxTitle: 'Drag & Drop Media Importer',
-      boxText:
-        'In the next iteration, this area will accept unlimited photos and video clips via drag-and-drop or file dialog, reading EXIF dates and generating memory-safe thumbnails.',
-    },
-    {
-      id: 'step-organize-root',
-      headingId: 'step-2-heading',
-      title: 'Organize & Curate Your Media',
-      subtitle:
-        'Review properties, reorder items, insert files between any two rows, shuffle, or bulk delete.',
-      badge: 'Coming in Iteration 2',
-      boxTitle: 'Interactive Media Table',
-      boxText:
-        'Includes multi-select checkboxes for bulk actions, single-item delete, up/down sorting, insert-between buttons, date sorting, and one-click shuffle.',
-    },
+function renderRemainingPlaceholders() {
+  const placeholders = [
     {
       id: 'step-mood-root',
       headingId: 'step-3-heading',
@@ -54,7 +38,7 @@ function renderIterationPlaceholders() {
     },
   ];
 
-  for (const step of mountPoints) {
+  for (const step of placeholders) {
     const el = document.getElementById(step.id);
     if (!el) continue;
 
@@ -74,14 +58,45 @@ function renderIterationPlaceholders() {
   }
 }
 
+function registerValidators() {
+  const requireMedia = (state) => {
+    if (!state.media || state.media.length === 0) {
+      return {
+        ok: false,
+        message: 'Please add at least one photo or video before continuing.',
+      };
+    }
+    return { ok: true };
+  };
+
+  registerStepValidator(1, requireMedia);
+  registerStepValidator(2, requireMedia);
+}
+
 function bootstrap() {
   initTheme();
-  renderIterationPlaceholders();
+  initStepUpload();
+  initStepOrganize();
+  renderRemainingPlaceholders();
+  registerValidators();
   initWizardNav();
 
-  // Keep wizard chrome synced with global state
-  subscribe((state) => {
+  subscribe((state, changedKeys) => {
     renderWizardChrome(state);
+
+    const mediaChanged =
+      changedKeys.includes('media') ||
+      changedKeys.includes('selectedIds') ||
+      changedKeys.includes('reset');
+    const stepChanged = changedKeys.includes('currentStep');
+
+    if (mediaChanged || (stepChanged && state.currentStep === 1)) {
+      renderStepUploadSummary(state);
+    }
+
+    if (mediaChanged || (stepChanged && state.currentStep === 2)) {
+      renderStepOrganize(state);
+    }
   });
 }
 
