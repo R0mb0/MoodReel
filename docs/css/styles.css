@@ -1649,3 +1649,165 @@ select {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   Iteration 4 — Render Studio, Live Canvas Stage & Export Player
+   ========================================================================== */
+
+.render-studio,
+.export-ready-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.render-stage {
+  position: relative;
+  width: 100%;
+  margin: 0 auto;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: #060913;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  display: grid;
+  place-items: center;
+}
+
+.render-stage.stage-landscape {
+  max-width: 860px;
+  aspect-ratio: 16 / 9;
+}
+
+.render-stage.stage-vertical {
+  max-width: 340px;
+  aspect-ratio: 9 / 16;
+}
+
+.render-stage.stage-square {
+  max-width: 520px;
+  aspect-ratio: 1 / 1;
+}
+
+.render-live-canvas,
+.exported-video-player {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  background: #000000;
+}
+
+.render-live-badge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 5px 11px;
+  border-radius: var(--radius-full);
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(6px);
+}
+
+.render-progress-card {
+  padding: 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.render-progress-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.render-status-text {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.render-progress-nums {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.render-progress-footer {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.render-tip {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.export-info-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.export-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.export-primary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.export-primary-actions a.btn {
+  text-decoration: none;
+}
+
+.render-idle-card {
+  padding: 46px 24px;
+  text-align: center;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-subtle);
+}
+
+.render-idle-icon {
+  font-size: 2.4rem;
+  margin-bottom: 10px;
+}
+
+.render-idle-card h2 {
+  margin: 0 0 8px;
+  font-size: 1.25rem;
+}
+
+.render-idle-card p {
+  margin: 0 auto 22px;
+  max-width: 560px;
+  font-size: 0.92rem;
+  color: var(--text-secondary);
+}

@@ -1,5 +1,5 @@
 /**
- * MoodReel Entry Point — Iteration 3 (Upload + Organize + Mood & Audio Hub)
+ * MoodReel Entry Point — Iteration 4 (Full Client-Side Rendering Engine)
  */
 
 import { initTheme } from './theme.js';
@@ -12,31 +12,14 @@ import {
 import { initStepUpload, renderStepUploadSummary } from './ui/stepUpload.js';
 import { initStepOrganize, renderStepOrganize } from './ui/stepOrganize.js';
 import { initStepMood, renderStepMood, stopAudioPreview } from './ui/stepMood.js';
+import {
+  initStepExport,
+  renderStepExport,
+  onEnterStepExport,
+  cancelActiveRender,
+  resetExportUiFlags,
+} from './ui/stepExport.js';
 import { clearSynthCache } from './moodEngine.js';
-
-function renderRemainingPlaceholder() {
-  const el = document.getElementById('step-export-root');
-  if (!el) return;
-
-  el.innerHTML = `
-    <div class="panel-card">
-      <div class="step-header">
-        <h1 class="step-heading" id="step-4-heading">Preview, Remix &amp; Download</h1>
-        <p class="step-subtitle">
-          Watch your freshly generated video, remix a new variation, or jump back to any step to tweak.
-        </p>
-      </div>
-      <div class="placeholder-box">
-        <span class="placeholder-pill">Coming in Iterations 4 &amp; 5</span>
-        <h3>Client-Side Video Renderer &amp; Player</h3>
-        <p>
-          In the next iteration, MoodReel will render your photos, video clips, procedural mood animations,
-          and selected soundtrack directly in the browser using Canvas + Web Audio + MediaRecorder.
-        </p>
-      </div>
-    </div>
-  `;
-}
 
 function registerValidators() {
   const requireMedia = (state) => {
@@ -66,7 +49,7 @@ function bootstrap() {
   initStepUpload();
   initStepOrganize();
   initStepMood();
-  renderRemainingPlaceholder();
+  initStepExport();
   registerValidators();
   initWizardNav();
 
@@ -74,6 +57,8 @@ function bootstrap() {
     renderWizardChrome(state);
 
     if (changedKeys.includes('reset')) {
+      cancelActiveRender();
+      resetExportUiFlags();
       stopAudioPreview();
       clearSynthCache();
     }
@@ -95,6 +80,11 @@ function bootstrap() {
       changedKeys.includes('seed') ||
       changedKeys.includes('reset');
 
+    const exportChanged =
+      changedKeys.includes('isRendering') ||
+      changedKeys.includes('exportResult') ||
+      changedKeys.includes('reset');
+
     if (mediaChanged || (stepChanged && state.currentStep === 1)) {
       renderStepUploadSummary(state);
     }
@@ -103,8 +93,18 @@ function bootstrap() {
       renderStepOrganize(state);
     }
 
-    if (moodChanged || (mediaChanged && state.currentStep === 3) || (stepChanged && state.currentStep === 3)) {
+    if (
+      moodChanged ||
+      (mediaChanged && state.currentStep === 3) ||
+      (stepChanged && state.currentStep === 3)
+    ) {
       renderStepMood(state);
+    }
+
+    if (stepChanged && state.currentStep === 4) {
+      onEnterStepExport();
+    } else if (exportChanged && state.currentStep === 4) {
+      renderStepExport(state);
     }
   });
 }
