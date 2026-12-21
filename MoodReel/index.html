@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MoodReel — Client-Side Mood Video Creator</title>
+  <meta
+    name="description"
+    content="Turn your photos and videos into dynamic, mood-driven movies directly in your browser. 100% client-side and privacy-first."
+  />
+
+  <!-- Prevent theme flash (FOUC) before CSS loads -->
+  <script>
+    (function () {
+      const saved = localStorage.getItem('moodreel_theme') || 'auto';
+      const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      const effective = saved === 'auto' ? (prefersDark ? 'dark' : 'light') : saved;
+      document.documentElement.setAttribute('data-theme', effective);
+      document.documentElement.setAttribute('data-theme-mode', saved);
+    })();
+  </script>
+
+  <link rel="stylesheet" href="./css/theme.css" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="header-inner container">
+        <div class="brand">
+          <div class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="4" width="20" height="16" rx="3"></rect>
+              <path d="M7 4v16"></path>
+              <path d="M17 4v16"></path>
+              <polygon points="10.5 9.5 15 12 10.5 14.5 10.5 9.5" fill="currentColor" stroke="none"></polygon>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name">MoodReel</span>
+            <span class="brand-badge">Local &amp; Private</span>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          <button
+            type="button"
+            id="theme-toggle-btn"
+            class="btn btn-ghost btn-sm"
+            aria-label="Toggle color theme"
+            title="Switch theme (Auto / Light / Dark)"
+          >
+            <span id="theme-icon" class="icon-slot" aria-hidden="true"></span>
+            <span id="theme-label">Auto</span>
+          </button>
+
+          <button
+            type="button"
+            id="btn-reset-project"
+            class="btn btn-ghost btn-sm btn-danger-ghost"
+            title="Reset entire project"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+              <path d="M3 3v5h5"></path>
+            </svg>
+            <span>Reset</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Wizard Stepper -->
+    <nav class="stepper-bar" aria-label="Video creation steps">
+      <div class="container">
+        <ol class="stepper-list" id="wizard-stepper">
+          <li class="stepper-item" data-step="1">
+            <button type="button" class="stepper-btn" data-step-target="1">
+              <span class="step-index">1</span>
+              <span class="step-meta">
+                <span class="step-title">Upload</span>
+                <span class="step-desc">Add photos &amp; videos</span>
+              </span>
+            </button>
+          </li>
+          <li class="stepper-item" data-step="2">
+            <button type="button" class="stepper-btn" data-step-target="2">
+              <span class="step-index">2</span>
+              <span class="step-meta">
+                <span class="step-title">Organize</span>
+                <span class="step-desc">Sort, edit &amp; curate</span>
+              </span>
+            </button>
+          </li>
+          <li class="stepper-item" data-step="3">
+            <button type="button" class="stepper-btn" data-step-target="3">
+              <span class="step-index">3</span>
+              <span class="step-meta">
+                <span class="step-title">Mood &amp; Music</span>
+                <span class="step-desc">Vibe, pace &amp; audio</span>
+              </span>
+            </button>
+          </li>
+          <li class="stepper-item" data-step="4">
+            <button type="button" class="stepper-btn" data-step-target="4">
+              <span class="step-index">4</span>
+              <span class="step-meta">
+                <span class="step-title">Preview &amp; Export</span>
+                <span class="step-desc">Render, remix &amp; save</span>
+              </span>
+            </button>
+          </li>
+        </ol>
+      </div>
+    </nav>
+
+    <!-- Main Content Area -->
+    <main class="app-main container">
+      <section class="wizard-step" id="step-1" data-step-panel="1" aria-labelledby="step-1-heading">
+        <div id="step-upload-root"></div>
+      </section>
+
+      <section class="wizard-step" id="step-2" data-step-panel="2" aria-labelledby="step-2-heading" hidden>
+        <div id="step-organize-root"></div>
+      </section>
+
+      <section class="wizard-step" id="step-3" data-step-panel="3" aria-labelledby="step-3-heading" hidden>
+        <div id="step-mood-root"></div>
+      </section>
+
+      <section class="wizard-step" id="step-4" data-step-panel="4" aria-labelledby="step-4-heading" hidden>
+        <div id="step-export-root"></div>
+      </section>
+    </main>
+
+    <!-- Sticky Wizard Footer Navigation -->
+    <footer class="wizard-footer">
+      <div class="footer-inner container">
+        <button type="button" id="btn-prev" class="btn btn-secondary">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>Back</span>
+        </button>
+
+        <div class="wizard-status" id="wizard-status-text" aria-live="polite">
+          Step 1 of 4
+        </div>
+
+        <button type="button" id="btn-next" class="btn btn-primary">
+          <span id="btn-next-label">Next</span>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Toast Notifications Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Reusable Confirmation Modal -->
+  <div id="confirm-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" hidden>
+    <div class="modal-card">
+      <h3 id="confirm-modal-title" class="modal-title">Confirm action</h3>
+      <p id="confirm-modal-message" class="modal-message"></p>
+      <div class="modal-actions">
+        <button type="button" id="confirm-modal-cancel" class="btn btn-secondary">Cancel</button>
+        <button type="button" id="confirm-modal-ok" class="btn btn-danger">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
