@@ -1,14 +1,15 @@
 /**
- * MoodReel Mood Engine & Audio Hub
- * Defines mood director profiles, seeded procedural randomness,
- * online Creative Commons track discovery (Internet Archive),
- * and an offline Web Audio procedural music synthesizer (guaranteed CORS-free fallback).
+ * MoodReel Mood Engine & Expanded Audio Hub (Iteration 5)
+ * - 6 director mood profiles with procedural transitions & pacing
+ * - Expanded Internet Archive Open Audio discovery (12+ tracks/batch, pagination, custom keyword search)
+ * - 4 Built-in Studio Synth presets per mood + unlimited on-demand procedural track composer
+ * - Smart Remix track rotator
  */
 
 import { getState, setState, invalidateExport } from './state.js';
 
 /* ==========================================================================
-   Seeded PRNG (Shared by Step 3 preview & Iteration 4 video renderer)
+   Seeded PRNG
    ========================================================================== */
 
 export function createSeededRng(seed) {
@@ -47,10 +48,12 @@ export const MOOD_PROFILES = {
     shakeIntensity: 0,
     paceLabel: 'Slow (3.8–5.2s / photo)',
     tags: ['Warm Glow', 'Soft Dissolve', 'Slow Zoom'],
-    searchQuery: '(romantic OR piano OR acoustic OR love OR ballad)',
+    searchQuery: '(romantic OR piano OR acoustic OR love OR ballad OR strings OR tender OR wedding)',
     synthPresets: [
       { id: 'synth_romantic_1', title: 'Golden Hour Piano', artist: 'MoodReel Studio', bpm: 74, variant: 0 },
       { id: 'synth_romantic_2', title: 'Velvet Horizon', artist: 'MoodReel Studio', bpm: 68, variant: 1 },
+      { id: 'synth_romantic_3', title: 'Candlelight Waltz', artist: 'MoodReel Studio', bpm: 80, variant: 2 },
+      { id: 'synth_romantic_4', title: 'Warm Embrace', artist: 'MoodReel Studio', bpm: 72, variant: 3 },
     ],
   },
 
@@ -69,10 +72,12 @@ export const MOOD_PROFILES = {
     shakeIntensity: 0,
     paceLabel: 'Upbeat (2.4–3.6s / photo)',
     tags: ['Vibrant', 'Playful Slide', 'Upbeat Rhythm'],
-    searchQuery: '(happy OR upbeat OR sunny OR joyful OR pop OR cheerful)',
+    searchQuery: '(happy OR upbeat OR sunny OR joyful OR pop OR cheerful OR funk OR summer)',
     synthPresets: [
       { id: 'synth_happy_1', title: 'Sunlit Groove', artist: 'MoodReel Studio', bpm: 116, variant: 0 },
       { id: 'synth_happy_2', title: 'Weekend Spark', artist: 'MoodReel Studio', bpm: 122, variant: 1 },
+      { id: 'synth_happy_3', title: 'Bright Morning Pop', artist: 'MoodReel Studio', bpm: 110, variant: 2 },
+      { id: 'synth_happy_4', title: 'Summer Bounce', artist: 'MoodReel Studio', bpm: 126, variant: 3 },
     ],
   },
 
@@ -91,10 +96,12 @@ export const MOOD_PROFILES = {
     shakeIntensity: 0.35,
     paceLabel: 'Fast (1.5–2.4s / photo)',
     tags: ['Whip-Pan', 'Punchy Contrast', 'Kinetic Zoom'],
-    searchQuery: '(action OR electronic OR rock OR energetic OR synthwave OR driving)',
+    searchQuery: '(action OR electronic OR rock OR energetic OR synthwave OR driving OR techno OR electro)',
     synthPresets: [
       { id: 'synth_action_1', title: 'Velocity Drive', artist: 'MoodReel Studio', bpm: 132, variant: 0 },
       { id: 'synth_action_2', title: 'Neon Chase', artist: 'MoodReel Studio', bpm: 138, variant: 1 },
+      { id: 'synth_action_3', title: 'Turbo Drift', artist: 'MoodReel Studio', bpm: 128, variant: 2 },
+      { id: 'synth_action_4', title: 'Apex Runner', artist: 'MoodReel Studio', bpm: 140, variant: 3 },
     ],
   },
 
@@ -113,10 +120,12 @@ export const MOOD_PROFILES = {
     shakeIntensity: 0.85,
     paceLabel: 'Rapid (1.1–1.9s / photo)',
     tags: ['Flash Cut', 'Camera Shake', 'Gritty Dark'],
-    searchQuery: '(dark OR industrial OR metal OR intense OR epic OR aggressive OR drum)',
+    searchQuery: '(dark OR industrial OR metal OR intense OR epic OR aggressive OR drum OR cyberpunk OR hard)',
     synthPresets: [
       { id: 'synth_intense_1', title: 'Iron Pulse', artist: 'MoodReel Studio', bpm: 142, variant: 0 },
       { id: 'synth_intense_2', title: 'Storm Breaker', artist: 'MoodReel Studio', bpm: 148, variant: 1 },
+      { id: 'synth_intense_3', title: 'Riot Ignition', artist: 'MoodReel Studio', bpm: 136, variant: 2 },
+      { id: 'synth_intense_4', title: 'Crimson Impact', artist: 'MoodReel Studio', bpm: 152, variant: 3 },
     ],
   },
 
@@ -135,10 +144,12 @@ export const MOOD_PROFILES = {
     shakeIntensity: 0,
     paceLabel: 'Measured (3.2–4.6s / photo)',
     tags: ['Vintage Film', 'Fade to Black', 'Warm Sepia'],
-    searchQuery: '(nostalgic OR lofi OR vintage OR acoustic OR folk OR memories)',
+    searchQuery: '(nostalgic OR lofi OR vintage OR acoustic OR folk OR memories OR retro OR indie)',
     synthPresets: [
       { id: 'synth_nostalgic_1', title: 'Polaroid Echoes', artist: 'MoodReel Studio', bpm: 84, variant: 0 },
       { id: 'synth_nostalgic_2', title: 'Cassette Afternoon', artist: 'MoodReel Studio', bpm: 78, variant: 1 },
+      { id: 'synth_nostalgic_3', title: 'Super-8 Memories', artist: 'MoodReel Studio', bpm: 88, variant: 2 },
+      { id: 'synth_nostalgic_4', title: 'Dusty Vinyl', artist: 'MoodReel Studio', bpm: 76, variant: 3 },
     ],
   },
 
@@ -157,10 +168,12 @@ export const MOOD_PROFILES = {
     shakeIntensity: 0,
     paceLabel: 'Relaxed (3.4–4.8s / photo)',
     tags: ['Cool Ambient', 'Smooth Glide', 'Crossfade'],
-    searchQuery: '(chill OR ambient OR downtempo OR chillout OR relax OR lounge)',
+    searchQuery: '(chill OR ambient OR downtempo OR chillout OR relax OR lounge OR dub OR atmospheric)',
     synthPresets: [
       { id: 'synth_chill_1', title: 'Midnight Tide', artist: 'MoodReel Studio', bpm: 90, variant: 0 },
       { id: 'synth_chill_2', title: 'Cloud Drift', artist: 'MoodReel Studio', bpm: 82, variant: 1 },
+      { id: 'synth_chill_3', title: 'Deep Lagoon', artist: 'MoodReel Studio', bpm: 86, variant: 2 },
+      { id: 'synth_chill_4', title: 'Quiet Horizon', artist: 'MoodReel Studio', bpm: 78, variant: 3 },
     ],
   },
 };
@@ -172,7 +185,7 @@ export function getMoodProfile(moodId) {
 }
 
 /* ==========================================================================
-   Director Plan Estimator (Synced with Iteration 4 Renderer)
+   Director Plan Estimator
    ========================================================================== */
 
 export function buildDirectorPlan(state = getState()) {
@@ -215,7 +228,6 @@ export function buildDirectorPlan(state = getState()) {
 
     totalDuration += duration;
     if (i > 0) {
-      // Overlap duration for smooth crossfades/transitions
       totalDuration -= Math.min(mood.transitionDuration * 0.5, duration * 0.25);
     }
   }
@@ -229,12 +241,21 @@ export function buildDirectorPlan(state = getState()) {
 }
 
 /* ==========================================================================
-   Online Royalty-Free Music Discovery (Internet Archive Open Audio)
+   Expanded Online Royalty-Free Music Discovery (Internet Archive Open Audio)
    ========================================================================== */
 
-const onlineCache = new Map(); // moodId -> Track[]
+const onlineCache = new Map(); // cacheKey -> { tracks: Track[], nextPage: number }
 
-function fetchWithTimeout(url, timeoutMs = 6500) {
+function buildOnlineCacheKey(moodId, keyword = '') {
+  return `${moodId}::${keyword.trim().toLowerCase()}`;
+}
+
+export function getCachedOnlineTracks(moodId, keyword = '') {
+  const entry = onlineCache.get(buildOnlineCacheKey(moodId, keyword));
+  return entry ? entry.tracks : [];
+}
+
+function fetchWithTimeout(url, timeoutMs = 7500) {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
   return fetch(url, { signal: controller.signal }).finally(() =>
@@ -254,108 +275,208 @@ function parseArchiveDuration(raw) {
   return 0;
 }
 
-export async function fetchOnlineTracksForMood(moodId, { forceRefresh = false } = {}) {
-  const mood = getMoodProfile(moodId);
+function sanitizeSearchKeyword(raw) {
+  return String(raw || '')
+    .replace(/[^\w\s-]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 4)
+    .join(' AND ');
+}
 
-  if (!forceRefresh && onlineCache.has(mood.id)) {
-    return { tracks: onlineCache.get(mood.id), fromCache: true, error: null };
+function pickBestMp3FilesFromRelease(files, maxPerRelease = 2) {
+  const candidates = files.filter((f) => {
+    if (!f?.name || !/\.mp3$/i.test(f.name)) return false;
+    // Skip low-bitrate derivative copies and tiny preview snippets
+    if (/_64kb\.mp3$|_vbr\.m3u|sample|preview/i.test(f.name)) return false;
+    const size = Number(f.size || 0);
+    // Allow tracks roughly between 250 KB and 24 MB
+    return size >= 250_000 && size <= 24_000_000;
+  });
+
+  if (candidates.length === 0) return [];
+
+  // Deduplicate similar basenames (e.g., original vs derivative)
+  const seenBases = new Set();
+  const unique = [];
+  for (const f of candidates) {
+    const base = f.name
+      .replace(/^.*\//, '')
+      .replace(/\.mp3$/i, '')
+      .toLowerCase();
+    if (seenBases.has(base)) continue;
+    seenBases.add(base);
+    unique.push(f);
   }
 
+  // Prefer files with reasonable duration (between 25s and 7min) if duration metadata exists
+  const scored = unique.sort((a, b) => {
+    const da = parseArchiveDuration(a.length);
+    const db = parseArchiveDuration(b.length);
+    const aGood = da >= 25 && da <= 420 ? 1 : 0;
+    const bGood = db >= 25 && db <= 420 ? 1 : 0;
+    return bGood - aGood;
+  });
+
+  return scored.slice(0, maxPerRelease);
+}
+
+/**
+ * Fetches royalty-free tracks from Internet Archive.
+ * Supports pagination (append=true) and custom user keywords for a much larger catalog.
+ */
+export async function fetchOnlineTracksForMood(
+  moodId,
+  { keyword = '', append = false, forceRefresh = false } = {}
+) {
+  const mood = getMoodProfile(moodId);
+  const cleanKw = sanitizeSearchKeyword(keyword);
+  const cacheKey = buildOnlineCacheKey(mood.id, cleanKw);
+  const existingEntry = onlineCache.get(cacheKey);
+
+  if (!append && !forceRefresh && existingEntry && existingEntry.tracks.length > 0) {
+    return {
+      tracks: existingEntry.tracks,
+      addedCount: 0,
+      hasMore: true,
+      error: null,
+    };
+  }
+
+  const page = append
+    ? (existingEntry?.nextPage || 2)
+    : forceRefresh
+      ? ((existingEntry?.nextPage || 1) % 8) + 1
+      : 1;
+
   try {
-    const page = forceRefresh ? Math.floor(Math.random() * 4) + 1 : 1;
-    const query = `mediatype:audio AND (collection:netlabels OR collection:opensource_audio) AND ${mood.searchQuery} AND format:"VBR MP3"`;
+    const topicClause = cleanKw ? `(${cleanKw})` : mood.searchQuery;
+    const query =
+      `mediatype:audio AND ` +
+      `(collection:netlabels OR collection:opensource_audio OR collection:audio_music) AND ` +
+      `${topicClause} AND format:"VBR MP3"`;
+
+    const sortOrder = page % 2 === 1 ? 'downloads+desc' : 'week+desc';
     const searchUrl =
       `https://archive.org/advancedsearch.php?q=${encodeURIComponent(query)}` +
       `&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl` +
-      `&sort[]=downloads+desc&rows=10&page=${page}&output=json`;
+      `&sort[]=${sortOrder}&rows=24&page=${page}&output=json`;
 
-    const res = await fetchWithTimeout(searchUrl, 7000);
+    const res = await fetchWithTimeout(searchUrl, 8000);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const docs = data?.response?.docs || [];
 
     if (docs.length === 0) {
-      return { tracks: [], fromCache: false, error: 'No online tracks found for this mood.' };
+      return {
+        tracks: existingEntry?.tracks || [],
+        addedCount: 0,
+        hasMore: false,
+        error: cleanKw
+          ? `No free tracks matched "${keyword}". Try another keyword or clear the search.`
+          : 'No more online tracks found for this mood.',
+      };
     }
 
-    // Shuffle top results slightly on refresh so users get variety
-    const candidates = forceRefresh
-      ? [...docs].sort(() => Math.random() - 0.5).slice(0, 6)
-      : docs.slice(0, 6);
+    // Inspect up to 10 releases concurrently and pull up to 2 MP3s from each
+    const selectedDocs = forceRefresh
+      ? [...docs].sort(() => Math.random() - 0.5).slice(0, 10)
+      : docs.slice(0, 10);
 
-    const fileResults = await Promise.allSettled(
-      candidates.map(async (doc) => {
+    const releaseResults = await Promise.allSettled(
+      selectedDocs.map(async (doc) => {
         const metaUrl = `https://archive.org/metadata/${encodeURIComponent(doc.identifier)}/files`;
-        const metaRes = await fetchWithTimeout(metaUrl, 5500);
-        if (!metaRes.ok) return null;
+        const metaRes = await fetchWithTimeout(metaUrl, 6000);
+        if (!metaRes.ok) return [];
         const metaJson = await metaRes.json();
         const files = metaJson?.result || [];
 
-        // Pick a reasonably sized MP3 track
-        const mp3 = files.find((f) => {
-          if (!f?.name || !/\.mp3$/i.test(f.name)) return false;
-          if (/sample|preview/i.test(f.name)) return false;
-          const size = Number(f.size || 0);
-          return size >= 300_000 && size <= 16_000_000;
-        });
-
-        if (!mp3) return null;
-
-        const cleanTitle = (mp3.title || doc.title || mp3.name.replace(/\.mp3$/i, ''))
-          .replace(/_/g, ' ')
-          .trim();
+        const pickedFiles = pickBestMp3FilesFromRelease(files, 2);
         const artist = Array.isArray(doc.creator)
           ? doc.creator[0]
           : doc.creator || 'Creative Commons Artist';
-        const duration = parseArchiveDuration(mp3.length);
 
-        return {
-          id: `ia_${doc.identifier}_${mp3.name}`,
-          title: cleanTitle.slice(0, 60),
-          artist: String(artist).slice(0, 40),
-          mood: mood.id,
-          source: 'online',
-          provider: 'Internet Archive (CC)',
-          license: doc.licenseurl ? 'Creative Commons' : 'Open Audio Archive',
-          duration: duration > 0 ? Math.round(duration) : null,
-          url: `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${encodeURIComponent(mp3.name)}`,
-          file: null,
-          objectUrl: null,
-        };
+        return pickedFiles.map((mp3) => {
+          const fallbackName = mp3.name
+            .replace(/^.*\//, '')
+            .replace(/\.mp3$/i, '')
+            .replace(/^\d+[\s._-]+/, '');
+          const cleanTitle = (mp3.title || fallbackName || doc.title || 'Untitled Track')
+            .replace(/_/g, ' ')
+            .trim();
+          const duration = parseArchiveDuration(mp3.length);
+
+          return {
+            id: `ia_${doc.identifier}_${mp3.name}`,
+            title: cleanTitle.slice(0, 64),
+            artist: String(artist).slice(0, 42),
+            mood: mood.id,
+            source: 'online',
+            provider: 'Internet Archive (CC)',
+            license: doc.licenseurl ? 'Creative Commons' : 'Open Audio Archive',
+            duration: duration > 0 ? Math.round(duration) : null,
+            url: `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${mp3.name
+              .split('/')
+              .map(encodeURIComponent)
+              .join('/')}`,
+            file: null,
+            objectUrl: null,
+          };
+        });
       })
     );
 
-    const tracks = fileResults
-      .filter((r) => r.status === 'fulfilled' && r.value)
-      .map((r) => r.value)
-      .slice(0, 4);
+    const freshTracks = releaseResults
+      .filter((r) => r.status === 'fulfilled' && Array.isArray(r.value))
+      .flatMap((r) => r.value);
 
-    if (tracks.length > 0) {
-      onlineCache.set(mood.id, tracks);
+    const baseTracks = append && existingEntry ? existingEntry.tracks : [];
+    const seenIds = new Set(baseTracks.map((t) => t.id));
+    const uniqueNew = [];
+
+    for (const t of freshTracks) {
+      if (!seenIds.has(t.id)) {
+        seenIds.add(t.id);
+        uniqueNew.push(t);
+      }
     }
 
+    const merged = [...baseTracks, ...uniqueNew];
+    onlineCache.set(cacheKey, {
+      tracks: merged,
+      nextPage: page + 1,
+    });
+
     return {
-      tracks,
-      fromCache: false,
-      error: tracks.length === 0 ? 'Could not resolve playable MP3 streams right now.' : null,
+      tracks: merged,
+      addedCount: uniqueNew.length,
+      hasMore: docs.length >= 10,
+      error:
+        merged.length === 0
+          ? 'Could not resolve playable MP3 streams right now. Try "Load More" or Built-in Mood Synth.'
+          : null,
     };
   } catch (err) {
     return {
-      tracks: [],
-      fromCache: false,
+      tracks: existingEntry?.tracks || [],
+      addedCount: 0,
+      hasMore: true,
       error:
         err.name === 'AbortError'
-          ? 'Online music catalog timed out. Built-in Mood Synth tracks are ready below.'
-          : 'Online music catalog is unreachable right now. Built-in Mood Synth tracks are ready below.',
+          ? 'Online music catalog timed out. Try again or use Built-in Mood Synth.'
+          : 'Online music catalog is unreachable right now. Built-in Mood Synth tracks are ready to use.',
     };
   }
 }
 
 /* ==========================================================================
-   Built-in Web Audio Procedural Mood Synth (Zero-CORS, Always Available)
+   Built-in Web Audio Procedural Mood Synth (4 Presets/Mood + Infinite Composer)
    ========================================================================== */
 
 const synthTrackCache = new Map(); // presetId -> { track, objectUrl }
+const customSynthListByMood = new Map(); // moodId -> TrackMeta[]
+let customSynthCounter = 0;
 
 function midiToFreq(midi) {
   return 440 * Math.pow(2, (midi - 69) / 12);
@@ -382,7 +503,7 @@ function encodeAudioBufferToWavBlob(buffer) {
   writeStr(8, 'WAVE');
   writeStr(12, 'fmt ');
   view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true); // PCM
+  view.setUint16(20, 1, true);
   view.setUint16(22, numChannels, true);
   view.setUint32(24, sampleRate, true);
   view.setUint32(28, sampleRate * blockAlign, true);
@@ -408,7 +529,11 @@ function encodeAudioBufferToWavBlob(buffer) {
   return new Blob([outBuffer], { type: 'audio/wav' });
 }
 
-function scheduleSynthVoice(ctx, dest, { freq, start, duration, type = 'sine', gain = 0.12, attack = 0.02, cutoff = 2200 }) {
+function scheduleSynthVoice(
+  ctx,
+  dest,
+  { freq, start, duration, type = 'sine', gain = 0.12, attack = 0.02, cutoff = 2200 }
+) {
   const osc = ctx.createOscillator();
   const filter = ctx.createBiquadFilter();
   const env = ctx.createGain();
@@ -448,7 +573,13 @@ function scheduleKick(ctx, dest, start, punch = 0.32, startFreq = 135) {
   osc.stop(start + 0.24);
 }
 
-function scheduleNoiseHit(ctx, dest, noiseBuffer, start, { duration = 0.09, gain = 0.12, highpass = 1800 }) {
+function scheduleNoiseHit(
+  ctx,
+  dest,
+  noiseBuffer,
+  start,
+  { duration = 0.09, gain = 0.12, highpass = 1800 }
+) {
   const src = ctx.createBufferSource();
   src.buffer = noiseBuffer;
 
@@ -480,11 +611,9 @@ function createNoiseBuffer(ctx, rng) {
 
 const SYNTH_RECIPES = {
   romantic: {
-    chords: [
-      [53, 57, 60, 64], // Fmaj7
-      [50, 53, 57, 60], // Dm7
-      [46, 50, 53, 57], // Bbmaj7
-      [48, 52, 55, 60], // C
+    progressions: [
+      [[53, 57, 60, 64], [50, 53, 57, 60], [46, 50, 53, 57], [48, 52, 55, 60]],
+      [[57, 60, 64, 67], [53, 57, 60, 64], [55, 59, 62, 67], [52, 55, 59, 64]],
     ],
     padType: 'triangle',
     leadType: 'sine',
@@ -493,11 +622,9 @@ const SYNTH_RECIPES = {
     arpeggio: 'gentle',
   },
   happy: {
-    chords: [
-      [60, 64, 67, 72], // C
-      [55, 59, 62, 67], // G
-      [57, 60, 64, 69], // Am
-      [53, 57, 60, 65], // F
+    progressions: [
+      [[60, 64, 67, 72], [55, 59, 62, 67], [57, 60, 64, 69], [53, 57, 60, 65]],
+      [[57, 61, 64, 69], [59, 63, 66, 71], [61, 64, 68, 73], [54, 57, 61, 66]],
     ],
     padType: 'triangle',
     leadType: 'triangle',
@@ -506,37 +633,31 @@ const SYNTH_RECIPES = {
     arpeggio: 'bouncy',
   },
   action: {
-    chords: [
-      [45, 52, 57, 60], // Am
-      [41, 48, 53, 57], // F
-      [43, 50, 55, 59], // G
-      [40, 47, 52, 55], // Em
+    progressions: [
+      [[45, 52, 57, 60], [41, 48, 53, 57], [43, 50, 55, 59], [40, 47, 52, 55]],
+      [[48, 55, 60, 63], [46, 53, 58, 62], [44, 51, 56, 60], [43, 50, 55, 59]],
     ],
     padType: 'sawtooth',
     leadType: 'sawtooth',
-    padCutoff: 1500,
+    padCutoff: 1550,
     drums: 'driving',
     arpeggio: 'pulse',
   },
   intense: {
-    chords: [
-      [40, 47, 52, 53], // E Phrygian tension
-      [41, 48, 53, 55], // F
-      [38, 45, 50, 53], // Dm
-      [40, 47, 51, 55], // E dark
+    progressions: [
+      [[40, 47, 52, 53], [41, 48, 53, 55], [38, 45, 50, 53], [40, 47, 51, 55]],
+      [[42, 49, 54, 55], [43, 50, 55, 57], [40, 47, 52, 55], [42, 49, 53, 57]],
     ],
     padType: 'sawtooth',
     leadType: 'square',
-    padCutoff: 1200,
+    padCutoff: 1250,
     drums: 'heavy',
     arpeggio: 'aggressive',
   },
   nostalgic: {
-    chords: [
-      [55, 59, 62, 66], // Gmaj7
-      [52, 55, 59, 62], // Em7
-      [48, 52, 55, 59], // Cmaj7
-      [50, 54, 57, 60], // D7
+    progressions: [
+      [[55, 59, 62, 66], [52, 55, 59, 62], [48, 52, 55, 59], [50, 54, 57, 60]],
+      [[53, 57, 60, 64], [52, 55, 59, 62], [50, 53, 57, 60], [48, 52, 55, 59]],
     ],
     padType: 'sine',
     leadType: 'triangle',
@@ -545,11 +666,9 @@ const SYNTH_RECIPES = {
     arpeggio: 'gentle',
   },
   chill: {
-    chords: [
-      [50, 53, 57, 60], // Dm9
-      [48, 52, 55, 59], // Cmaj7
-      [46, 50, 53, 57], // Bbmaj7
-      [45, 48, 52, 55], // Am7
+    progressions: [
+      [[50, 53, 57, 60], [48, 52, 55, 59], [46, 50, 53, 57], [45, 48, 52, 55]],
+      [[52, 55, 59, 62], [48, 52, 55, 59], [50, 53, 57, 60], [47, 50, 54, 57]],
     ],
     padType: 'sine',
     leadType: 'sine',
@@ -559,26 +678,56 @@ const SYNTH_RECIPES = {
   },
 };
 
+function buildSynthMetaObject(moodId, preset) {
+  const cached = synthTrackCache.get(preset.id);
+  return {
+    id: preset.id,
+    title: preset.title,
+    artist: preset.artist,
+    mood: moodId,
+    bpm: preset.bpm,
+    variant: preset.variant,
+    customSeed: preset.customSeed || null,
+    source: 'synth',
+    provider: 'Built-in Studio Synth',
+    license: 'Royalty-Free (Generated Locally)',
+    duration: 24,
+    url: cached?.objectUrl || null,
+    objectUrl: cached?.objectUrl || null,
+    blob: cached?.track?.blob || null,
+    file: null,
+  };
+}
+
 export function getSynthTrackMetaList(moodId) {
   const mood = getMoodProfile(moodId);
-  return mood.synthPresets.map((preset) => {
-    const cached = synthTrackCache.get(preset.id);
-    return {
-      id: preset.id,
-      title: preset.title,
-      artist: preset.artist,
-      mood: mood.id,
-      bpm: preset.bpm,
-      variant: preset.variant,
-      source: 'synth',
-      provider: 'Built-in Studio Synth',
-      license: 'Royalty-Free (Generated Locally)',
-      duration: 24,
-      url: cached?.objectUrl || null,
-      objectUrl: cached?.objectUrl || null,
-      file: null,
-    };
-  });
+  const base = mood.synthPresets.map((p) => buildSynthMetaObject(mood.id, p));
+  const extras = (customSynthListByMood.get(mood.id) || []).map((p) =>
+    buildSynthMetaObject(mood.id, p)
+  );
+  return [...base, ...extras];
+}
+
+export function createCustomSynthVariant(moodId) {
+  const mood = getMoodProfile(moodId);
+  customSynthCounter += 1;
+  const seed = Math.floor(Math.random() * 1_000_000);
+  const rng = createSeededRng(seed);
+  const basePreset = mood.synthPresets[Math.floor(rng() * mood.synthPresets.length)];
+  const bpmJitter = Math.round((rng() - 0.5) * 14);
+
+  const meta = {
+    id: `synth_gen_${mood.id}_${Date.now()}_${customSynthCounter}`,
+    title: `${mood.name} Composition #${customSynthCounter}`,
+    artist: 'MoodReel Procedural Composer',
+    bpm: Math.max(64, Math.min(158, basePreset.bpm + bpmJitter)),
+    variant: Math.floor(rng() * 6),
+    customSeed: seed,
+  };
+
+  const list = customSynthListByMood.get(mood.id) || [];
+  customSynthListByMood.set(mood.id, [meta, ...list].slice(0, 8));
+  return buildSynthMetaObject(mood.id, meta);
 }
 
 export async function generateSynthTrack(trackMeta) {
@@ -607,17 +756,27 @@ export async function generateSynthTrack(trackMeta) {
   const beatDur = 60 / bpm;
   const barDur = beatDur * 4;
   const totalBars = Math.ceil(durationSec / barDur);
-  const transpose = trackMeta.variant === 1 ? 2 : 0;
-  const rng = createSeededRng(
-    (trackMeta.mood.charCodeAt(0) * 997) + (trackMeta.variant + 1) * 131
-  );
+  const variant = Number(trackMeta.variant) || 0;
+  const transposeSteps = [0, 2, -2, 3, -3, 5];
+  const transpose = transposeSteps[variant % transposeSteps.length];
+  const progression =
+    recipe.progressions[variant % recipe.progressions.length] || recipe.progressions[0];
+
+  const seedNum =
+    trackMeta.customSeed ||
+    trackMeta.mood.charCodeAt(0) * 997 + (variant + 1) * 131;
+  const rng = createSeededRng(seedNum);
   const noiseBuffer = createNoiseBuffer(ctx, rng);
+
+  // Subtle melodic motif variations per variant
+  const leadOctaveShift = variant % 3 === 2 ? 0 : 12;
+  const cutoffFactor = 0.85 + (variant % 4) * 0.14;
 
   for (let bar = 0; bar < totalBars; bar += 1) {
     const barStart = bar * barDur;
     if (barStart >= durationSec) break;
 
-    const chord = recipe.chords[bar % recipe.chords.length].map((n) => n + transpose);
+    const chord = progression[bar % progression.length].map((n) => n + transpose);
 
     // 1. Warm chord pad
     chord.forEach((midiNote, idx) => {
@@ -628,7 +787,7 @@ export async function generateSynthTrack(trackMeta) {
         type: recipe.padType,
         gain: idx === 0 ? 0.085 : 0.055,
         attack: recipe.drums === 'heavy' ? 0.03 : 0.25,
-        cutoff: recipe.padCutoff,
+        cutoff: recipe.padCutoff * cutoffFactor,
       });
     });
 
@@ -640,14 +799,16 @@ export async function generateSynthTrack(trackMeta) {
       for (let s = 0; s < steps; s += 1) {
         const t = barStart + s * stepDur;
         if (t >= durationSec) break;
+        const octavePop = variant % 2 === 1 && s % 2 === 1 ? 12 : 0;
+        const gritStep = s % 4 === 3 && recipe.arpeggio === 'aggressive' ? 1 : 0;
         scheduleSynthVoice(ctx, master, {
-          freq: midiToFreq(bassMidi + (s % 4 === 3 && recipe.arpeggio === 'aggressive' ? 1 : 0)),
+          freq: midiToFreq(bassMidi + gritStep + octavePop),
           start: t,
           duration: stepDur * 0.78,
           type: 'sawtooth',
-          gain: recipe.arpeggio === 'aggressive' ? 0.14 : 0.11,
+          gain: recipe.arpeggio === 'aggressive' ? 0.13 : 0.1,
           attack: 0.008,
-          cutoff: recipe.arpeggio === 'aggressive' ? 680 : 520,
+          cutoff: recipe.arpeggio === 'aggressive' ? 680 : 540,
         });
       }
     } else {
@@ -658,7 +819,7 @@ export async function generateSynthTrack(trackMeta) {
         type: 'sine',
         gain: 0.13,
         attack: 0.05,
-        cutoff: 400,
+        cutoff: 420,
       });
     }
 
@@ -669,21 +830,21 @@ export async function generateSynthTrack(trackMeta) {
     for (let s = 0; s < arpSteps; s += 1) {
       const t = barStart + s * arpStepDur;
       if (t >= durationSec) break;
-      if (recipe.arpeggio === 'sparse' && rng() < 0.35) continue;
+      if (recipe.arpeggio === 'sparse' && rng() < 0.32) continue;
 
-      const noteIdx =
+      const patternIdx =
         recipe.arpeggio === 'bouncy'
-          ? [0, 2, 1, 3, 2, 3, 1, 2][s % 8]
-          : (s + bar) % chord.length;
-      const noteMidi = chord[noteIdx] + 12;
+          ? [0, 2, 1, 3, 2, 3, 1, 2][(s + variant) % 8]
+          : (s + bar + variant) % chord.length;
+      const noteMidi = chord[patternIdx] + leadOctaveShift;
       scheduleSynthVoice(ctx, master, {
         freq: midiToFreq(noteMidi),
         start: t,
-        duration: arpStepDur * (recipe.arpeggio === 'gentle' ? 1.5 : 0.85),
+        duration: arpStepDur * (recipe.arpeggio === 'gentle' ? 1.55 : 0.85),
         type: recipe.leadType,
         gain: recipe.arpeggio === 'aggressive' ? 0.075 : 0.06,
         attack: 0.012,
-        cutoff: recipe.padCutoff * 1.4,
+        cutoff: recipe.padCutoff * 1.45,
       });
     }
 
@@ -708,7 +869,6 @@ export async function generateSynthTrack(trackMeta) {
               highpass: 1100,
             });
           }
-          // Offbeat hi-hat
           if (beatTime + beatDur * 0.5 < durationSec) {
             scheduleNoiseHit(ctx, master, noiseBuffer, beatTime + beatDur * 0.5, {
               duration: 0.045,
@@ -717,7 +877,7 @@ export async function generateSynthTrack(trackMeta) {
             });
           }
         } else if (recipe.drums === 'upbeat') {
-          if (beat === 0 || beat === 2) {
+          if (beat === 0 || beat === 2 || (variant % 2 === 1 && beat === 3)) {
             scheduleKick(ctx, master, beatTime, 0.22, 120);
           }
           if (beat === 1 || beat === 3) {
@@ -764,7 +924,7 @@ export async function generateSynthTrack(trackMeta) {
 }
 
 /* ==========================================================================
-   Custom Local Audio File Loader & State Helpers
+   Custom Local Audio File Loader, Remix Track Picker & State Helpers
    ========================================================================== */
 
 export function createCustomAudioTrack(file) {
@@ -805,12 +965,41 @@ export function createCustomAudioTrack(file) {
   });
 }
 
+/**
+ * Picks a fresh alternative soundtrack for the current mood during Remix.
+ * Never overrides user's custom uploaded audio or explicit 'none' (silent) choice.
+ */
+export function pickRemixTrack(state = getState()) {
+  const current = state.audioTrack;
+  if (current && (current.source === 'custom' || current.source === 'none')) {
+    return current;
+  }
+
+  const moodId = state.mood;
+  const cachedOnline = getCachedOnlineTracks(moodId, '');
+  const synthList = getSynthTrackMetaList(moodId);
+
+  // Build candidate pool prioritizing the same source category the user is currently using
+  const preferredPool =
+    current?.source === 'online' && cachedOnline.length > 1
+      ? cachedOnline
+      : [...cachedOnline, ...synthList];
+
+  const alternatives = preferredPool.filter((t) => t.id !== current?.id);
+  if (alternatives.length === 0) {
+    return createCustomSynthVariant(moodId);
+  }
+
+  const chosen = alternatives[Math.floor(Math.random() * alternatives.length)];
+  selectAudioTrack(chosen);
+  return chosen;
+}
+
 export function selectMood(moodId) {
   if (!MOOD_PROFILES[moodId]) return;
   const state = getState();
   const prevTrack = state.audioTrack;
 
-  // Keep user's custom audio or explicit 'none' choice; otherwise clear mood-bound track so Step 3 auto-picks one
   const shouldKeepTrack =
     prevTrack && (prevTrack.source === 'custom' || prevTrack.source === 'none');
 
@@ -823,7 +1012,6 @@ export function selectMood(moodId) {
 
 export function selectAudioTrack(track) {
   const prev = getState().audioTrack;
-  // Clean up previous custom local audio blob URL if replacing it
   if (
     prev &&
     prev.source === 'custom' &&
@@ -842,4 +1030,5 @@ export function clearSynthCache() {
     if (entry.objectUrl) URL.revokeObjectURL(entry.objectUrl);
   }
   synthTrackCache.clear();
+  customSynthListByMood.clear();
 }

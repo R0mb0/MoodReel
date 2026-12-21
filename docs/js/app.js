@@ -1,5 +1,5 @@
 /**
- * MoodReel Entry Point — Iteration 4 (Full Client-Side Rendering Engine)
+ * MoodReel Entry Point — Iteration 5 (Final Release)
  */
 
 import { initTheme } from './theme.js';
@@ -17,7 +17,7 @@ import {
   renderStepExport,
   onEnterStepExport,
   cancelActiveRender,
-  resetExportUiFlags,
+  clearRenderTakes,
 } from './ui/stepExport.js';
 import { clearSynthCache } from './moodEngine.js';
 
@@ -58,7 +58,7 @@ function bootstrap() {
 
     if (changedKeys.includes('reset')) {
       cancelActiveRender();
-      resetExportUiFlags();
+      clearRenderTakes();
       stopAudioPreview();
       clearSynthCache();
     }
@@ -103,7 +103,7 @@ function bootstrap() {
 
     if (stepChanged && state.currentStep === 4) {
       onEnterStepExport();
-    } else if (exportChanged && state.currentStep === 4) {
+    } else if ((exportChanged || moodChanged || mediaChanged) && state.currentStep === 4) {
       renderStepExport(state);
     }
   });

@@ -1,5 +1,5 @@
 /**
- * Step 3 UI — Mood Selector, Royalty-Free Soundtrack Hub & Video Format Settings
+ * Step 3 UI — Mood Selector, Expanded Soundtrack Hub (Search + Load More + Infinite Synth) & Video Settings
  */
 
 import {
@@ -13,6 +13,7 @@ import {
   buildDirectorPlan,
   fetchOnlineTracksForMood,
   getSynthTrackMetaList,
+  createCustomSynthVariant,
   generateSynthTrack,
   createCustomAudioTrack,
   selectMood,
@@ -24,7 +25,10 @@ import { showToast } from './wizardNav.js';
 let activeAudioTab = 'online'; // 'online' | 'synth' | 'custom'
 let onlineTracksState = {
   moodId: null,
+  keyword: '',
   loading: false,
+  loadingMore: false,
+  hasMore: true,
   tracks: [],
   error: null,
 };
@@ -83,7 +87,6 @@ async function togglePreviewTrack(track) {
     let playableTrack = track;
     if (track.source === 'synth' && !track.url) {
       playableTrack = await generateSynthTrack(track);
-      // If this track is currently selected in state, update it with the ready URL
       if (getState().audioTrack?.id === playableTrack.id) {
         selectAudioTrack(playableTrack);
       }
@@ -99,33 +102,52 @@ async function togglePreviewTrack(track) {
     loadingTrackId = null;
     playingTrackId = null;
     showToast(
-      'Unable to play this track right now. Try another track or use Built-in Studio Synth.',
+      'Unable to play this track right now. Try another track or Built-in Studio Synth.',
       'warning'
     );
     renderAudioListOnly();
   }
 }
 
-async function loadOnlineTracks(moodId, { forceRefresh = false } = {}) {
+async function loadOnlineTracks(
+  moodId,
+  { keyword = onlineTracksState.keyword, append = false, forceRefresh = false } = {}
+) {
   onlineTracksState = {
+    ...onlineTracksState,
     moodId,
-    loading: true,
-    tracks: forceRefresh ? [] : onlineTracksState.tracks,
+    keyword,
+    loading: !append,
+    loadingMore: append,
+    tracks: append ? onlineTracksState.tracks : [],
     error: null,
   };
   renderAudioListOnly();
 
-  const { tracks, error } = await fetchOnlineTracksForMood(moodId, { forceRefresh });
+  const { tracks, addedCount, hasMore, error } = await fetchOnlineTracksForMood(moodId, {
+    keyword,
+    append,
+    forceRefresh,
+  });
 
-  // Guard against stale async responses if user already switched mood
-  if (getState().mood !== moodId) return;
+  // Guard against stale async responses if user changed mood or keyword mid-flight
+  if (getState().mood !== moodId || onlineTracksState.keyword !== keyword) return;
 
   onlineTracksState = {
     moodId,
+    keyword,
     loading: false,
+    loadingMore: false,
+    hasMore,
     tracks,
     error,
   };
+
+  if (append && addedCount > 0) {
+    showToast(`Loaded ${addedCount} more royalty-free tracks!`, 'success', 2200);
+  } else if (append && addedCount === 0 && !error) {
+    showToast('No additional unique tracks on this page — try searching a keyword!', 'info', 2600);
+  }
 
   // Auto-select first available track if none is selected yet
   if (!getState().audioTrack) {
@@ -209,11 +231,54 @@ function renderAudioListOnly() {
   }
 
   if (activeAudioTab === 'online') {
+    const searchBarHtml = `
+      <div class="audio-search-row">
+        <div class="audio-search-input-wrap">
+          <input
+            type="search"
+            id="online-music-search"
+            class="audio-search-input"
+            placeholder="Search any genre or instrument (e.g. piano, guitar, synthwave, jazz, epic)..."
+            value="${escapeHtml(onlineTracksState.keyword)}"
+            aria-label="Search free online music by keyword"
+          />
+          ${
+            onlineTracksState.keyword
+              ? `<button type="button" class="btn btn-ghost btn-sm" data-action="clear-music-search" title="Reset to mood defaults">✕</button>`
+              : ''
+          }
+          <button type="button" class="btn btn-secondary btn-sm" data-action="run-music-search">
+            Search
+          </button>
+        </div>
+
+        <div class="audio-search-actions">
+          <span class="track-count-pill">${onlineTracksState.tracks.length} tracks</span>
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            data-action="refresh-online"
+            ${onlineTracksState.loading ? 'disabled' : ''}
+            title="Fetch a shuffled batch of tracks"
+          >
+            ↻ Shuffle Batch
+          </button>
+        </div>
+      </div>
+    `;
+
     if (onlineTracksState.loading) {
       container.innerHTML = `
+        ${searchBarHtml}
         <div class="audio-loading-box">
           <div class="spinner" aria-hidden="true"></div>
-          <span>Searching free Creative Commons music for <strong>${escapeHtml(getMoodProfile(state.mood).name)}</strong>...</span>
+          <span>
+            Searching free Creative Commons tracks${
+              onlineTracksState.keyword
+                ? ` for "<strong>${escapeHtml(onlineTracksState.keyword)}</strong>"`
+                : ` for <strong>${escapeHtml(getMoodProfile(state.mood).name)}</strong>`
+            }...
+          </span>
         </div>
       `;
       return;
@@ -221,27 +286,44 @@ function renderAudioListOnly() {
 
     const listHtml =
       onlineTracksState.tracks.length > 0
-        ? onlineTracksState.tracks
-            .map((t) => renderTrackCard(t, selectedTrack?.id === t.id))
-            .join('')
+        ? `
+          <div class="track-list track-list-scrollable">
+            ${onlineTracksState.tracks
+              .map((t) => renderTrackCard(t, selectedTrack?.id === t.id))
+              .join('')}
+          </div>
+          <div class="audio-load-more-row">
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              data-action="load-more-online"
+              ${onlineTracksState.loadingMore || !onlineTracksState.hasMore ? 'disabled' : ''}
+            >
+              ${
+                onlineTracksState.loadingMore
+                  ? 'Loading more tracks...'
+                  : onlineTracksState.hasMore
+                    ? '+ Load More Free Tracks'
+                    : 'End of catalog for this query'
+              }
+            </button>
+          </div>
+        `
         : `
           <div class="audio-empty-note">
             <p>${escapeHtml(onlineTracksState.error || 'No online tracks loaded yet.')}</p>
-            <button type="button" class="btn btn-secondary btn-sm" data-action="switch-audio-tab" data-tab="synth">
-              Switch to Built-in Studio Synth
-            </button>
+            <div class="custom-audio-actions">
+              <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-online">
+                Try Again
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" data-action="switch-audio-tab" data-tab="synth">
+                Use Built-in Mood Synth
+              </button>
+            </div>
           </div>
         `;
 
-    container.innerHTML = `
-      <div class="audio-subbar">
-        <span class="audio-subbar-text">Royalty-free tracks fetched from Internet Archive Open Audio</span>
-        <button type="button" class="btn btn-ghost btn-sm" data-action="refresh-online">
-          ↻ Find Different Tracks
-        </button>
-      </div>
-      <div class="track-list">${listHtml}</div>
-    `;
+    container.innerHTML = `${searchBarHtml}${listHtml}`;
     return;
   }
 
@@ -250,10 +332,13 @@ function renderAudioListOnly() {
     container.innerHTML = `
       <div class="audio-subbar">
         <span class="audio-subbar-text">
-          Composed locally in your browser with Web Audio API — 100% offline, zero CORS issues.
+          Composed locally in your browser with Web Audio API — 100% offline, instant &amp; unlimited.
         </span>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="compose-synth">
+          ✨ Compose Fresh Track
+        </button>
       </div>
-      <div class="track-list">
+      <div class="track-list track-list-scrollable">
         ${synthTracks.map((t) => renderTrackCard(t, selectedTrack?.id === t.id)).join('')}
       </div>
     `;
@@ -332,7 +417,6 @@ export function renderStepMood(state = getState()) {
         </p>
       </div>
 
-      <!-- Hidden Custom Audio File Input -->
       <input type="file" id="custom-audio-input" accept="audio/*" hidden />
 
       <!-- 1. Mood Selection Grid -->
@@ -461,9 +545,8 @@ export function renderStepMood(state = getState()) {
 
   renderAudioListOnly();
 
-  // Trigger online discovery automatically if we haven't fetched for this mood yet
   if (onlineTracksState.moodId !== state.mood && !onlineTracksState.loading) {
-    loadOnlineTracks(state.mood);
+    loadOnlineTracks(state.mood, { keyword: '' });
   }
 }
 
@@ -496,8 +579,9 @@ export function initStepMood() {
         const moodId = target.dataset.mood;
         if (moodId && moodId !== getState().mood) {
           stopAudioPreview();
+          onlineTracksState.keyword = '';
           selectMood(moodId);
-          loadOnlineTracks(moodId);
+          loadOnlineTracks(moodId, { keyword: '' });
         }
         break;
       }
@@ -511,10 +595,41 @@ export function initStepMood() {
         break;
       }
 
+      case 'run-music-search': {
+        const input = document.getElementById('online-music-search');
+        const kw = input ? input.value.trim() : '';
+        stopAudioPreview();
+        loadOnlineTracks(getState().mood, { keyword: kw, append: false, forceRefresh: false });
+        break;
+      }
+
+      case 'clear-music-search':
+        stopAudioPreview();
+        loadOnlineTracks(getState().mood, { keyword: '', append: false, forceRefresh: false });
+        break;
+
       case 'refresh-online':
         stopAudioPreview();
-        loadOnlineTracks(getState().mood, { forceRefresh: true });
+        loadOnlineTracks(getState().mood, {
+          keyword: onlineTracksState.keyword,
+          append: false,
+          forceRefresh: true,
+        });
         break;
+
+      case 'load-more-online':
+        loadOnlineTracks(getState().mood, {
+          keyword: onlineTracksState.keyword,
+          append: true,
+        });
+        break;
+
+      case 'compose-synth': {
+        const freshMeta = createCustomSynthVariant(getState().mood);
+        showToast(`Composed "${freshMeta.title}"! Click ▶ to listen.`, 'success', 2400);
+        renderAudioListOnly();
+        break;
+      }
 
       case 'preview-track': {
         const track = findTrackById(target.dataset.trackId, target.dataset.trackSource);
@@ -573,6 +688,19 @@ export function initStepMood() {
 
       default:
         break;
+    }
+  });
+
+  // Trigger online keyword search on Enter key
+  root.addEventListener('keydown', (e) => {
+    if (e.target.id === 'online-music-search' && e.key === 'Enter') {
+      e.preventDefault();
+      stopAudioPreview();
+      loadOnlineTracks(getState().mood, {
+        keyword: e.target.value.trim(),
+        append: false,
+        forceRefresh: false,
+      });
     }
   });
 

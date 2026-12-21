@@ -1,16 +1,27 @@
 /**
- * Step 4 UI — Iteration 4 Render Studio, Live Canvas Monitor & Video Player
- * (Remix Engine, Stale-Edit Banner & final polish arrive in Iteration 5)
+ * Step 4 UI — Iteration 5 Complete Remix Studio
+ * Features:
+ * - Live canvas render monitor & player
+ * - One-click Remix Video (fresh procedural seed + optional soundtrack swap)
+ * - Session Takes history (compare up to 4 generated variations safely in RAM)
+ * - Stale-project detection when navigating back to edit photos, order, or mood
+ * - Quick-edit navigation shortcuts & Reset Project action
  */
 
-import { getState, setState } from '../state.js';
-import { getMoodProfile, buildDirectorPlan } from '../moodEngine.js';
+import { getState, setState, regenerateSeed, resetState } from '../state.js';
+import { getMoodProfile, buildDirectorPlan, pickRemixTrack } from '../moodEngine.js';
 import { renderMoodReelVideo } from '../renderer.js';
 import { formatDuration, formatFileSize, escapeHtml } from '../mediaManager.js';
-import { showToast } from './wizardNav.js';
+import { goToStep, showToast, showConfirmDialog } from './wizardNav.js';
+
+const MAX_SAVED_TAKES = 4;
 
 let activeRenderJob = null;
 let suppressAutoRenderOnce = false;
+let swapMusicOnRemix = true;
+let renderTakes = []; // [{ id, number, blobUrl, mimeType, extension, duration, size, width, height, moodId, moodName, moodEmoji, seed, soundtrackUsed }]
+let activeTakeId = null;
+let takeCounter = 0;
 
 export function cancelActiveRender() {
   if (activeRenderJob) {
@@ -19,10 +30,45 @@ export function cancelActiveRender() {
   }
 }
 
-function buildDownloadFilename(state, ext) {
-  const moodSlug = (state.mood || 'movie').toLowerCase();
+export function clearRenderTakes() {
+  for (const take of renderTakes) {
+    if (take.blobUrl) {
+      URL.revokeObjectURL(take.blobUrl);
+    }
+  }
+  renderTakes = [];
+  activeTakeId = null;
+  takeCounter = 0;
+  suppressAutoRenderOnce = false;
+}
+
+export function resetExportUiFlags() {
+  suppressAutoRenderOnce = false;
+}
+
+function getActiveTake() {
+  if (renderTakes.length === 0) return null;
+  return renderTakes.find((t) => t.id === activeTakeId) || renderTakes[0];
+}
+
+function pushRenderTake(take) {
+  renderTakes.unshift(take);
+  activeTakeId = take.id;
+
+  // Keep memory footprint bounded by revoking oldest takes beyond MAX_SAVED_TAKES
+  while (renderTakes.length > MAX_SAVED_TAKES) {
+    const evicted = renderTakes.pop();
+    if (evicted?.blobUrl) {
+      URL.revokeObjectURL(evicted.blobUrl);
+    }
+  }
+}
+
+function buildDownloadFilename(take) {
+  const moodSlug = (take.moodId || 'movie').toLowerCase();
   const stamp = new Date().toISOString().slice(0, 10);
-  return `MoodReel_${moodSlug}_${stamp}.${ext || 'webm'}`;
+  const seedShort = String(take.seed || '').slice(-4);
+  return `MoodReel_${moodSlug}_take${take.number}_${seedShort}_${stamp}.${take.extension || 'webm'}`;
 }
 
 function updateLiveProgressUI({ percent, elapsed, total, clipIndex, clipCount }) {
@@ -53,30 +99,18 @@ export async function startVideoRender() {
 
   suppressAutoRenderOnce = false;
 
-  // Release any previous exported blob URL before rendering a new one
-  if (state.exportResult?.blobUrl) {
-    URL.revokeObjectURL(state.exportResult.blobUrl);
-  }
-
   setState({
     isRendering: true,
     renderProgress: 0,
-    exportResult: {
-      blobUrl: null,
-      mimeType: null,
-      extension: 'webm',
-      duration: 0,
-      size: 0,
-      soundtrackUsed: null,
-      isStale: false,
-    },
   });
 
-  // Render the live canvas stage immediately
   renderStepExport(getState());
 
   const previewCanvas = document.getElementById('render-live-canvas');
-  const job = renderMoodReelVideo(getState(), {
+  const snapshotState = getState();
+  const mood = getMoodProfile(snapshotState.mood);
+
+  const job = renderMoodReelVideo(snapshotState, {
     previewCanvas,
     onStatus: (msg) => updateLiveStatusText(msg),
     onProgress: (info) => updateLiveProgressUI(info),
@@ -87,30 +121,51 @@ export async function startVideoRender() {
     const result = await job.promise;
     activeRenderJob = null;
 
+    takeCounter += 1;
+    const newTake = {
+      id: `take_${Date.now()}_${takeCounter}`,
+      number: takeCounter,
+      blobUrl: result.blobUrl,
+      mimeType: result.mimeType,
+      extension: result.extension,
+      duration: result.duration,
+      size: result.blob?.size || 0,
+      width: result.width,
+      height: result.height,
+      moodId: mood.id,
+      moodName: mood.name,
+      moodEmoji: mood.emoji,
+      seed: result.seed,
+      soundtrackUsed: result.soundtrackUsed,
+      aspectRatio: snapshotState.videoSettings.aspectRatio,
+    };
+
+    pushRenderTake(newTake);
+
     setState({
       isRendering: false,
       renderProgress: 100,
       exportResult: {
-        blobUrl: result.blobUrl,
-        mimeType: result.mimeType,
-        extension: result.extension,
-        duration: result.duration,
-        size: result.blob?.size || 0,
-        width: result.width,
-        height: result.height,
-        soundtrackUsed: result.soundtrackUsed,
+        blobUrl: newTake.blobUrl,
+        mimeType: newTake.mimeType,
+        extension: newTake.extension,
+        duration: newTake.duration,
+        size: newTake.size,
+        width: newTake.width,
+        height: newTake.height,
+        soundtrackUsed: newTake.soundtrackUsed,
         isStale: false,
       },
     });
 
     if (result.soundtrackFellBack) {
       showToast(
-        'Online track was blocked by CORS — used Built-in Mood Synth instead.',
+        `Take #${newTake.number} ready! (Used Built-in Mood Synth due to online CORS restriction)`,
         'info',
         4200
       );
     } else {
-      showToast('Your MoodReel video is ready!', 'success');
+      showToast(`Take #${newTake.number} is ready to watch and download!`, 'success');
     }
   } catch (err) {
     activeRenderJob = null;
@@ -128,11 +183,41 @@ export async function startVideoRender() {
   }
 }
 
+async function handleRemixVideo() {
+  const state = getState();
+  if (state.isRendering) return;
+
+  // 1. Roll a brand-new procedural animation/timing seed
+  regenerateSeed();
+
+  // 2. Optionally rotate to a fresh soundtrack matching the same mood
+  const canSwapMusic =
+    swapMusicOnRemix &&
+    state.audioTrack?.source !== 'custom' &&
+    state.audioTrack?.source !== 'none';
+
+  let swappedTitle = null;
+  if (canSwapMusic) {
+    const picked = pickRemixTrack(getState());
+    if (picked) swappedTitle = picked.title;
+  }
+
+  showToast(
+    swappedTitle
+      ? `Remixing with new animations & "${swappedTitle}"...`
+      : 'Remixing with fresh procedural animations & timing...',
+    'info',
+    2600
+  );
+
+  await startVideoRender();
+}
+
 export function renderStepExport(state = getState()) {
   const root = document.getElementById('step-export-root');
   if (!root) return;
 
-  // Never overwrite the live canvas DOM while rendering is actively running
+  // Never interrupt live canvas rendering DOM
   if (state.isRendering && document.getElementById('render-live-canvas')) {
     return;
   }
@@ -140,17 +225,36 @@ export function renderStepExport(state = getState()) {
   const mood = getMoodProfile(state.mood);
   const plan = buildDirectorPlan(state);
   const { exportResult, isRendering, videoSettings } = state;
+  const activeTake = getActiveTake();
+
+  const stageAspect = activeTake && !isRendering ? activeTake.aspectRatio : videoSettings.aspectRatio;
   const aspectClass =
-    videoSettings.aspectRatio === '9:16'
+    stageAspect === '9:16'
       ? 'stage-vertical'
-      : videoSettings.aspectRatio === '1:1'
+      : stageAspect === '1:1'
         ? 'stage-square'
         : 'stage-landscape';
 
   const trackLabel =
-    exportResult?.soundtrackUsed ||
-    state.audioTrack?.title ||
-    `${mood.name} Auto Synth`;
+    state.audioTrack?.title || `${mood.name} Auto Synth`;
+
+  const canSwapMusic =
+    state.audioTrack?.source !== 'custom' && state.audioTrack?.source !== 'none';
+
+  // Stale banner when user went back and modified media, order, mood, or music
+  const staleBannerHtml =
+    !isRendering && activeTake && exportResult?.isStale
+      ? `
+      <div class="stale-banner" role="status">
+        <div class="stale-banner-text">
+          <strong>Project updated:</strong> You edited your media, order, mood, or settings after Take #${activeTake.number} was created.
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" data-action="start-render">
+          ↻ Re-render with Latest Changes
+        </button>
+      </div>
+    `
+      : '';
 
   let bodyHtml = '';
 
@@ -184,43 +288,114 @@ export function renderStepExport(state = getState()) {
         </div>
       </div>
     `;
-  } else if (exportResult?.blobUrl) {
-    const ext = exportResult.extension || 'webm';
-    const filename = buildDownloadFilename(state, ext);
-    const sizeText = exportResult.size ? formatFileSize(exportResult.size) : '—';
+  } else if (activeTake) {
+    const filename = buildDownloadFilename(activeTake);
+    const sizeText = activeTake.size ? formatFileSize(activeTake.size) : '—';
+
+    const takesSwitcherHtml =
+      renderTakes.length > 1
+        ? `
+        <div class="takes-bar">
+          <span class="takes-label">Session Variations (click to compare):</span>
+          <div class="takes-pills">
+            ${renderTakes
+              .map(
+                (t) => `
+              <button
+                type="button"
+                class="take-pill ${t.id === activeTake.id ? 'is-active' : ''}"
+                data-action="select-take"
+                data-take-id="${t.id}"
+                title="Seed #${String(t.seed).slice(-5)} • ${escapeHtml(t.soundtrackUsed)}"
+              >
+                ${t.moodEmoji} Take #${t.number}
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      `
+        : '';
 
     bodyHtml = `
+      ${staleBannerHtml}
+
       <div class="export-ready-wrap">
+        ${takesSwitcherHtml}
+
         <div class="render-stage ${aspectClass}">
           <video
             id="exported-video-player"
             class="exported-video-player"
-            src="${exportResult.blobUrl}"
+            src="${activeTake.blobUrl}"
             controls
             playsinline
           ></video>
         </div>
 
         <div class="export-info-bar">
-          <div class="export-meta-pills">
-            <span class="summary-pill summary-pill-accent">${mood.emoji} ${escapeHtml(mood.name)}</span>
-            <span class="summary-stat">${exportResult.width || '—'}×${exportResult.height || '—'}</span>
-            <span class="summary-stat">${formatDuration(exportResult.duration)}</span>
-            <span class="summary-stat">${sizeText}</span>
-            <span class="summary-stat">${ext.toUpperCase()}</span>
+          <div class="export-meta-col">
+            <div class="export-meta-pills">
+              <span class="summary-pill summary-pill-accent">
+                ${activeTake.moodEmoji} Take #${activeTake.number} • ${escapeHtml(activeTake.moodName)}
+              </span>
+              <span class="summary-stat">${activeTake.width || '—'}×${activeTake.height || '—'}</span>
+              <span class="summary-stat">${formatDuration(activeTake.duration)}</span>
+              <span class="summary-stat">${sizeText}</span>
+              <span class="summary-stat">${(activeTake.extension || 'webm').toUpperCase()}</span>
+            </div>
+            <div class="export-track-line">
+              🎵 Soundtrack: <strong>${escapeHtml(activeTake.soundtrackUsed || 'Silent')}</strong>
+              <span class="prop-sep">•</span>
+              Seed <code>#${String(activeTake.seed).slice(-5)}</code>
+            </div>
           </div>
 
           <div class="export-primary-actions">
-            <button type="button" class="btn btn-secondary" data-action="start-render">
-              ↻ Render Again
+            <button
+              type="button"
+              class="btn btn-secondary"
+              data-action="remix-video"
+              title="Generate a fresh variation with different transitions, camera motion, and pacing"
+            >
+              🎲 Remix Video
             </button>
             <a
-              href="${exportResult.blobUrl}"
+              href="${activeTake.blobUrl}"
               download="${escapeHtml(filename)}"
               class="btn btn-primary"
             >
-              ⬇ Download Video (.${ext})
+              ⬇ Download (.${activeTake.extension || 'webm'})
             </a>
+          </div>
+        </div>
+
+        <!-- Remix Option & Non-Destructive Quick Edit Bar -->
+        <div class="post-export-toolbar">
+          <label class="remix-toggle ${!canSwapMusic ? 'is-disabled' : ''}">
+            <input
+              type="checkbox"
+              id="remix-swap-music"
+              ${swapMusicOnRemix && canSwapMusic ? 'checked' : ''}
+              ${!canSwapMusic ? 'disabled' : ''}
+            />
+            <span>
+              Swap to another matching soundtrack when clicking <strong>Remix</strong>
+              ${!canSwapMusic ? '(locked by custom/silent audio)' : ''}
+            </span>
+          </label>
+
+          <div class="quick-edit-links">
+            <button type="button" class="btn btn-ghost btn-sm" data-action="edit-organize">
+              ← Edit Photos &amp; Order
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm" data-action="edit-mood">
+              ← Change Mood &amp; Music
+            </button>
+            <button type="button" class="btn btn-ghost btn-sm btn-danger-ghost" data-action="start-over">
+              ↺ Start New Project
+            </button>
           </div>
         </div>
       </div>
@@ -237,9 +412,14 @@ export function renderStepExport(state = getState()) {
           video (~${formatDuration(plan.totalDuration)}) with procedural animations and
           <strong>${escapeHtml(trackLabel)}</strong>.
         </p>
-        <button type="button" class="btn btn-primary" data-action="start-render">
-          ▶ Start Rendering Video
-        </button>
+        <div class="empty-table-actions">
+          <button type="button" class="btn btn-primary" data-action="start-render">
+            ▶ Start Rendering Video
+          </button>
+          <button type="button" class="btn btn-secondary" data-action="edit-mood">
+            ← Adjust Mood &amp; Music
+          </button>
+        </div>
       </div>
     `;
   }
@@ -248,9 +428,9 @@ export function renderStepExport(state = getState()) {
     <div class="panel-card">
       <div class="step-header step-header-inline">
         <div>
-          <h1 class="step-heading" id="step-4-heading">Preview &amp; Export Your Movie</h1>
+          <h1 class="step-heading" id="step-4-heading">Preview, Remix &amp; Export</h1>
           <p class="step-subtitle">
-            Rendered 100% locally in your browser. Go back anytime to reorder clips, tweak mood, or swap music.
+            Every Remix produces a fresh cut from the same photos. Jump back to any step anytime — nothing is lost.
           </p>
         </div>
         <div class="organize-stats-badge">
@@ -258,7 +438,7 @@ export function renderStepExport(state = getState()) {
           <span>•</span>
           <span>${videoSettings.aspectRatio} ${videoSettings.resolution}</span>
           <span>•</span>
-          <span>Seed <code>#${String(state.seed).slice(-5)}</code></span>
+          <span>${state.media.length} ${state.media.length === 1 ? 'clip' : 'clips'}</span>
         </div>
       </div>
 
@@ -271,10 +451,10 @@ export function onEnterStepExport() {
   const state = getState();
   renderStepExport(state);
 
-  // Automatically start rendering when arriving from Step 3 ("Generate Video") with no video yet
+  // Auto-render only when entering Step 4 for the first time with no takes yet
   if (
     !state.isRendering &&
-    !state.exportResult?.blobUrl &&
+    renderTakes.length === 0 &&
     state.media.length > 0 &&
     !suppressAutoRenderOnce
   ) {
@@ -282,23 +462,69 @@ export function onEnterStepExport() {
   }
 }
 
-export function resetExportUiFlags() {
-  suppressAutoRenderOnce = false;
-}
-
 export function initStepExport() {
   const root = document.getElementById('step-export-root');
   if (!root) return;
 
-  root.addEventListener('click', (e) => {
+  root.addEventListener('click', async (e) => {
     const target = e.target.closest('[data-action]');
     if (!target) return;
 
     const action = target.dataset.action;
-    if (action === 'start-render') {
-      startVideoRender();
-    } else if (action === 'cancel-render') {
-      cancelActiveRender();
+
+    switch (action) {
+      case 'start-render':
+        startVideoRender();
+        break;
+
+      case 'cancel-render':
+        cancelActiveRender();
+        break;
+
+      case 'remix-video':
+        await handleRemixVideo();
+        break;
+
+      case 'select-take': {
+        const takeId = target.dataset.takeId;
+        const found = renderTakes.find((t) => t.id === takeId);
+        if (found) {
+          activeTakeId = found.id;
+          renderStepExport(getState());
+        }
+        break;
+      }
+
+      case 'edit-organize':
+        goToStep(2);
+        break;
+
+      case 'edit-mood':
+        goToStep(3);
+        break;
+
+      case 'start-over': {
+        const confirmed = await showConfirmDialog({
+          title: 'Start a brand-new project?',
+          message:
+            'This will clear all loaded media, mood settings, and generated video takes from memory. Download your favorite video first if you want to keep it!',
+          confirmText: 'Yes, Reset Everything',
+        });
+        if (confirmed) {
+          resetState();
+          showToast('Project cleared! Ready to upload new photos & videos.', 'success');
+        }
+        break;
+      }
+
+      default:
+        break;
+    }
+  });
+
+  root.addEventListener('change', (e) => {
+    if (e.target.id === 'remix-swap-music') {
+      swapMusicOnRemix = e.target.checked;
     }
   });
 
