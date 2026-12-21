@@ -4,6 +4,7 @@
  * color grading, and synced Web Audio soundtracks directly in the browser.
  *
  * Memory-safe architecture: keeps only the active clip + 1 lookahead clip decoded in RAM.
+ * Supports native MP4 (H.264/AAC) recording with automatic WebM fallback via mp4Support.js.
  */
 
 import {
@@ -12,6 +13,11 @@ import {
   getSynthTrackMetaList,
   generateSynthTrack,
 } from './moodEngine.js';
+import {
+  createSafeMediaRecorder,
+  getExtensionForMimeType,
+  getOrderedMimeCandidates,
+} from './mp4Support.js';
 
 /* ==========================================================================
    Canvas Geometry & Codec Helpers
@@ -30,27 +36,12 @@ export function getCanvasDimensions(aspectRatio, resolution) {
   }
 }
 
-export function selectSupportedMimeType(hasAudio) {
+export function selectSupportedMimeType(hasAudio, preferredFormat = 'mp4') {
   if (typeof MediaRecorder === 'undefined') {
     throw new Error('MediaRecorder API is not supported in this browser.');
   }
 
-  const candidates = hasAudio
-    ? [
-        'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-        'video/mp4',
-        'video/webm;codecs=vp9,opus',
-        'video/webm;codecs=vp8,opus',
-        'video/webm',
-      ]
-    : [
-        'video/mp4;codecs=avc1.42E01E',
-        'video/mp4',
-        'video/webm;codecs=vp9',
-        'video/webm;codecs=vp8',
-        'video/webm',
-      ];
-
+  const candidates = getOrderedMimeCandidates(preferredFormat, { hasAudio });
   for (const type of candidates) {
     if (MediaRecorder.isTypeSupported(type)) {
       return type;
@@ -60,8 +51,7 @@ export function selectSupportedMimeType(hasAudio) {
 }
 
 export function getFileExtensionForMime(mimeType) {
-  if (mimeType && mimeType.toLowerCase().includes('mp4')) return 'mp4';
-  return 'webm';
+  return getExtensionForMimeType(mimeType);
 }
 
 /* ==========================================================================
@@ -834,6 +824,7 @@ export function renderMoodReelVideo(
     }
 
     const { aspectRatio, resolution, fps = 30, fitMode, videoAudioMode } = state.videoSettings;
+    const preferredFormat = state.videoSettings?.outputFormat === 'webm' ? 'webm' : 'mp4';
     const { width, height } = getCanvasDimensions(aspectRatio, resolution);
     const mixClipAudio = videoAudioMode === 'mix';
 
@@ -913,28 +904,27 @@ export function renderMoodReelVideo(
 
       if (isCancelled) throw new DOMException('Render cancelled', 'AbortError');
 
-      // 3. Configure MediaRecorder stream
+      // 3. Configure MediaRecorder stream (strictly match codec to real tracks)
       const hasAnyAudio = Boolean(
         audioDest &&
           (musicBuffer || (mixClipAudio && state.media.some((m) => m.type === 'video')))
       );
 
       captureStream = mainCanvas.captureStream(fps);
-      const tracks = [...captureStream.getVideoTracks()];
-      if (hasAnyAudio && audioDest) {
-        tracks.push(...audioDest.stream.getAudioTracks());
-      }
-      combinedStream = new MediaStream(tracks);
+      const audioTracks = hasAnyAudio && audioDest ? audioDest.stream.getAudioTracks() : [];
+      const streamHasAudio = audioTracks.length > 0;
+      combinedStream = new MediaStream([...captureStream.getVideoTracks(), ...audioTracks]);
 
-      const mimeType = selectSupportedMimeType(hasAnyAudio);
       const videoBitsPerSecond = resolution === '1080p' ? 8_000_000 : 4_500_000;
-      const recorderOptions = {
+      const formatInfo = createSafeMediaRecorder(combinedStream, {
+        preferredFormat,
+        hasAudio: streamHasAudio,
         videoBitsPerSecond,
-        ...(mimeType ? { mimeType } : {}),
-      };
+        audioBitsPerSecond: 128000,
+      });
 
       const chunks = [];
-      const recorder = new MediaRecorder(combinedStream, recorderOptions);
+      const recorder = formatInfo.recorder;
       activeRecorder = recorder;
 
       const recordingDone = new Promise((resolve, reject) => {
@@ -945,7 +935,9 @@ export function renderMoodReelVideo(
           reject(e.error || new Error('MediaRecorder encountered an error.'));
         };
         recorder.onstop = () => {
-          const finalType = recorder.mimeType || mimeType || 'video/webm';
+          const firstChunkType = chunks.find((c) => c && c.type)?.type || '';
+          const finalType =
+            recorder.mimeType || firstChunkType || formatInfo.mimeType || 'video/webm';
           resolve(new Blob(chunks, { type: finalType }));
         };
       });
@@ -983,7 +975,9 @@ export function renderMoodReelVideo(
       }
 
       // 5. Start recording & real-time render loop
-      onStatus?.(`Rendering ${timeline.segments.length} scenes (${timeline.mood.name} mood)...`);
+      onStatus?.(
+        `Rendering ${timeline.segments.length} scenes (${timeline.mood.name} mood • ${formatInfo.extension.toUpperCase()})...`
+      );
       recorder.start(250);
 
       const totalDuration = timeline.totalDuration;
@@ -1170,12 +1164,19 @@ export function renderMoodReelVideo(
         throw new DOMException('Render cancelled', 'AbortError');
       }
 
+      const finalMimeType =
+        blob.type || recorder.mimeType || formatInfo.mimeType || 'video/webm';
+      const finalExtension = getExtensionForMimeType(finalMimeType);
+      const usedFormatFallback =
+        formatInfo.usedFallback || (preferredFormat === 'mp4' && finalExtension !== 'mp4');
+
       const blobUrl = URL.createObjectURL(blob);
       return {
         blob,
         blobUrl,
-        mimeType: blob.type || mimeType || 'video/webm',
-        extension: getFileExtensionForMime(blob.type || mimeType),
+        mimeType: finalMimeType,
+        extension: finalExtension,
+        usedFormatFallback,
         duration: totalDuration,
         width,
         height,

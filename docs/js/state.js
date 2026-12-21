@@ -26,6 +26,7 @@ function createInitialState() {
       fitMode: 'blur-backdrop', // 'blur-backdrop' | 'cover'
       videoAudioMode: 'mute',   // 'mute' | 'mix'
       maxClipDuration: 8,
+      outputFormat: 'mp4',      // 'mp4' | 'webm'
     },
     audioTrack: null, // { id, title, artist, mood, url, source, file }
 
@@ -38,6 +39,8 @@ function createInitialState() {
     exportResult: {
       blobUrl: null,
       mimeType: null,
+      extension: null,
+      usedFormatFallback: false,
       duration: 0,
       isStale: false,
     },
@@ -69,9 +72,13 @@ export function setState(patch) {
 }
 
 export function updateVideoSettings(partialSettings) {
+  const nextSettings = { ...state.videoSettings, ...partialSettings };
+  if (partialSettings && 'outputFormat' in partialSettings) {
+    nextSettings.outputFormat = nextSettings.outputFormat === 'webm' ? 'webm' : 'mp4';
+  }
   state = {
     ...state,
-    videoSettings: { ...state.videoSettings, ...partialSettings },
+    videoSettings: nextSettings,
   };
   invalidateExport();
   notify(['videoSettings', 'exportResult']);

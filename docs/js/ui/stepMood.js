@@ -1,9 +1,5 @@
 /**
- * Step 3 UI — Mood Selector & Soundtrack Hub (Iteration 5.2)
- * - Surgical DOM updates on play/pause/loading/selection (never resets scroll position)
- * - Preserves inner list scroll & page scroll on "Load More" and full re-renders
- * - Streams previews without forcing crossOrigin (fixes redirect/CORS playback failures on Archive.org)
- * - Marks truly offline/broken streams as "Unavailable" without losing place
+ * Step 3 UI — Mood Selector, Soundtrack Hub & Output Format (Iteration 5.3 — MP4 Support)
  */
 
 import {
@@ -23,6 +19,7 @@ import {
   selectMood,
   selectAudioTrack,
 } from '../moodEngine.js';
+import { getMp4SupportInfo } from '../mp4Support.js';
 import { formatDuration, escapeHtml } from '../mediaManager.js';
 import { showToast } from './wizardNav.js';
 
@@ -88,10 +85,6 @@ function updateSelectedTrackBanner() {
   `;
 }
 
-/**
- * Updates row buttons, selected states, play/loading icons, and unavailable badges IN-PLACE.
- * Never touches innerHTML of the scrollable list, so scrollTop never jumps.
- */
 export function syncSelectedTrackUI() {
   updateSelectedTrackBanner();
 
@@ -177,8 +170,6 @@ function handlePreviewFailure(trackId, reqId) {
 
 function ensurePreviewAudio() {
   if (!previewAudio) {
-    // Do NOT set crossOrigin = 'anonymous' for preview playback:
-    // Archive.org redirects to ia*.us.archive.org nodes that sometimes omit CORS headers.
     previewAudio = new Audio();
     previewAudio.preload = 'auto';
 
@@ -213,7 +204,6 @@ export function stopAudioPreview() {
 async function togglePreviewTrack(track) {
   const audio = ensurePreviewAudio();
 
-  // Clicking the currently playing or buffering track stops it cleanly
   if (playingTrackId === track.id || loadingTrackId === track.id) {
     stopAudioPreview();
     syncSelectedTrackUI();
@@ -232,7 +222,6 @@ async function togglePreviewTrack(track) {
       playableTrack = await generateSynthTrack(track);
       if (myReqId !== previewRequestId) return;
 
-      // Update object in place if already selected without triggering a list rebuild
       if (getState().audioTrack?.id === playableTrack.id) {
         selectAudioTrack(playableTrack);
       }
@@ -538,7 +527,13 @@ export function renderStepMood(state = getState()) {
   const activeMood = getMoodProfile(state.mood);
   const plan = buildDirectorPlan(state);
   const settings = state.videoSettings;
+  const outputFormat = settings.outputFormat || 'mp4';
   const hasVideos = state.media.some((m) => m.type === 'video');
+  const hasAnyAudio = Boolean(
+    (state.audioTrack && state.audioTrack.source !== 'none') ||
+      (hasVideos && settings.videoAudioMode === 'mix')
+  );
+  const mp4Info = getMp4SupportInfo({ hasAudio: hasAnyAudio });
 
   const moodCardsHtml = MOOD_LIST.map((mood) => {
     const isSelected = mood.id === state.mood;
@@ -632,10 +627,27 @@ export function renderStepMood(state = getState()) {
       <div class="section-block">
         <div class="section-label-row">
           <h2 class="section-title">3. Video Format &amp; Framing</h2>
-          <span class="section-hint">Tailor dimensions for YouTube, Reels/TikTok, or Square feeds</span>
+          <span class="section-hint">Tailor dimensions and file format for YouTube, WhatsApp, Reels, or PC</span>
         </div>
 
         <div class="settings-grid">
+          <div class="setting-field">
+            <label class="setting-label" for="setting-format">Output Format</label>
+            <select id="setting-format" class="setting-select" data-setting="outputFormat">
+              <option value="mp4" ${outputFormat === 'mp4' ? 'selected' : ''}>MP4 — Universal (WhatsApp / Reels / Mac / PC)</option>
+              <option value="webm" ${outputFormat === 'webm' ? 'selected' : ''}>WebM — Open Web Format (Smaller file)</option>
+            </select>
+            <span class="setting-note ${outputFormat === 'mp4' ? (mp4Info.supported ? 'is-ok' : 'is-warn') : ''}">
+              ${
+                outputFormat === 'mp4'
+                  ? mp4Info.supported
+                    ? '✓ Native MP4 recording supported by this browser'
+                    : '⚠ Native MP4 unavailable here — will fall back to WebM'
+                  : 'Open web format; switch to MP4 anytime for universal sharing'
+              }
+            </span>
+          </div>
+
           <div class="setting-field">
             <label class="setting-label" for="setting-aspect">Aspect Ratio</label>
             <select id="setting-aspect" class="setting-select" data-setting="aspectRatio">
@@ -690,7 +702,7 @@ export function renderStepMood(state = getState()) {
             <span>•</span>
             <span>Est. duration: <strong>${formatDuration(plan.totalDuration)}</strong></span>
             <span>•</span>
-            <span>Transitions: <strong>${activeMood.transitions.join(', ')}</strong></span>
+            <span>Format: <strong>${outputFormat.toUpperCase()}</strong></span>
             <span>•</span>
             <span>Variation Seed: <code>#${String(state.seed).slice(-5)}</code></span>
           </div>
