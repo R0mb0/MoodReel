@@ -1,5 +1,5 @@
 /**
- * MoodReel Entry Point — Iteration 2 (Upload + Organize Media Table)
+ * MoodReel Entry Point — Iteration 3 (Upload + Organize + Mood & Audio Hub)
  */
 
 import { initTheme } from './theme.js';
@@ -11,51 +11,31 @@ import {
 } from './ui/wizardNav.js';
 import { initStepUpload, renderStepUploadSummary } from './ui/stepUpload.js';
 import { initStepOrganize, renderStepOrganize } from './ui/stepOrganize.js';
+import { initStepMood, renderStepMood, stopAudioPreview } from './ui/stepMood.js';
+import { clearSynthCache } from './moodEngine.js';
 
-function renderRemainingPlaceholders() {
-  const placeholders = [
-    {
-      id: 'step-mood-root',
-      headingId: 'step-3-heading',
-      title: 'Pick Your Mood & Soundtrack',
-      subtitle:
-        'Choose the vibe and let MoodReel match pacing, visual animations, and royalty-free music.',
-      badge: 'Coming in Iteration 3',
-      boxTitle: 'Mood Profiles & Audio Selector',
-      boxText:
-        'Select from Romantic, Happy, Action, Intense, Nostalgic, or Chill presets, choose aspect ratio (16:9, 9:16, 1:1), and preview matching free music.',
-    },
-    {
-      id: 'step-export-root',
-      headingId: 'step-4-heading',
-      title: 'Preview, Remix & Download',
-      subtitle:
-        'Watch your freshly generated video, remix a new variation, or jump back to any step to tweak.',
-      badge: 'Coming in Iterations 4 & 5',
-      boxTitle: 'Client-Side Video Renderer & Player',
-      boxText:
-        'Renders procedural animations synced to audio directly in your browser, with non-destructive Back navigation, Remix button, Download, and Reset.',
-    },
-  ];
+function renderRemainingPlaceholder() {
+  const el = document.getElementById('step-export-root');
+  if (!el) return;
 
-  for (const step of placeholders) {
-    const el = document.getElementById(step.id);
-    if (!el) continue;
-
-    el.innerHTML = `
-      <div class="panel-card">
-        <div class="step-header">
-          <h1 class="step-heading" id="${step.headingId}">${step.title}</h1>
-          <p class="step-subtitle">${step.subtitle}</p>
-        </div>
-        <div class="placeholder-box">
-          <span class="placeholder-pill">${step.badge}</span>
-          <h3>${step.boxTitle}</h3>
-          <p>${step.boxText}</p>
-        </div>
+  el.innerHTML = `
+    <div class="panel-card">
+      <div class="step-header">
+        <h1 class="step-heading" id="step-4-heading">Preview, Remix &amp; Download</h1>
+        <p class="step-subtitle">
+          Watch your freshly generated video, remix a new variation, or jump back to any step to tweak.
+        </p>
       </div>
-    `;
-  }
+      <div class="placeholder-box">
+        <span class="placeholder-pill">Coming in Iterations 4 &amp; 5</span>
+        <h3>Client-Side Video Renderer &amp; Player</h3>
+        <p>
+          In the next iteration, MoodReel will render your photos, video clips, procedural mood animations,
+          and selected soundtrack directly in the browser using Canvas + Web Audio + MediaRecorder.
+        </p>
+      </div>
+    </div>
+  `;
 }
 
 function registerValidators() {
@@ -71,24 +51,49 @@ function registerValidators() {
 
   registerStepValidator(1, requireMedia);
   registerStepValidator(2, requireMedia);
+  registerStepValidator(3, (state) => {
+    const mediaCheck = requireMedia(state);
+    if (!mediaCheck.ok) return mediaCheck;
+    if (!state.mood) {
+      return { ok: false, message: 'Please select a mood for your video.' };
+    }
+    return { ok: true };
+  });
 }
 
 function bootstrap() {
   initTheme();
   initStepUpload();
   initStepOrganize();
-  renderRemainingPlaceholders();
+  initStepMood();
+  renderRemainingPlaceholder();
   registerValidators();
   initWizardNav();
 
   subscribe((state, changedKeys) => {
     renderWizardChrome(state);
 
+    if (changedKeys.includes('reset')) {
+      stopAudioPreview();
+      clearSynthCache();
+    }
+
+    const stepChanged = changedKeys.includes('currentStep');
+    if (stepChanged && state.currentStep !== 3) {
+      stopAudioPreview();
+    }
+
     const mediaChanged =
       changedKeys.includes('media') ||
       changedKeys.includes('selectedIds') ||
       changedKeys.includes('reset');
-    const stepChanged = changedKeys.includes('currentStep');
+
+    const moodChanged =
+      changedKeys.includes('mood') ||
+      changedKeys.includes('audioTrack') ||
+      changedKeys.includes('videoSettings') ||
+      changedKeys.includes('seed') ||
+      changedKeys.includes('reset');
 
     if (mediaChanged || (stepChanged && state.currentStep === 1)) {
       renderStepUploadSummary(state);
@@ -96,6 +101,10 @@ function bootstrap() {
 
     if (mediaChanged || (stepChanged && state.currentStep === 2)) {
       renderStepOrganize(state);
+    }
+
+    if (moodChanged || (mediaChanged && state.currentStep === 3) || (stepChanged && state.currentStep === 3)) {
+      renderStepMood(state);
     }
   });
 }
