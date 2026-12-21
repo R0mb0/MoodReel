@@ -1,7 +1,7 @@
 /**
- * MoodReel Mood Engine & Expanded Audio Hub (Iteration 5.1 — Rate-Limit & Stream Fix)
+ * MoodReel Mood Engine & Expanded Audio Hub (Iteration 5.2 — Retry, Stability & Audio Fix)
  * - 6 director mood profiles with procedural transitions & pacing
- * - Rate-limit-safe Internet Archive Open Audio discovery (concurrency-limited queue, 12+ tracks/batch)
+ * - Retry-safe Internet Archive Open Audio discovery (concurrency queue + backoff + clean music filter)
  * - 4 Built-in Studio Synth presets per mood + unlimited on-demand procedural track composer
  * - Smart Remix track rotator
  */
@@ -241,13 +241,13 @@ export function buildDirectorPlan(state = getState()) {
 }
 
 /* ==========================================================================
-   Rate-Limit-Safe Online Royalty-Free Music Discovery (Internet Archive)
+   Retry-Safe Online Royalty-Free Music Discovery (Internet Archive)
    ========================================================================== */
 
 const onlineCache = new Map(); // cacheKey -> { tracks: Track[], nextPage: number }
 let activeOnlineSearchController = null;
 
-const METADATA_CONCURRENCY = 3; // Low concurrency avoids HTTP 429 rate-limits on archive.org
+const METADATA_CONCURRENCY = 3;
 const TARGET_TRACKS_PER_BATCH = 12;
 const MAX_TRACKS_PER_RELEASE = 3;
 
@@ -260,7 +260,25 @@ export function getCachedOnlineTracks(moodId, keyword = '') {
   return entry ? entry.tracks : [];
 }
 
-function fetchWithTimeout(url, timeoutMs = 8500, parentSignal = null) {
+function sleep(ms, signal = null) {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      window.clearTimeout(timer);
+      resolve();
+    }
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function fetchWithTimeout(url, timeoutMs = 12000, parentSignal = null) {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
 
@@ -280,6 +298,42 @@ function fetchWithTimeout(url, timeoutMs = 8500, parentSignal = null) {
       parentSignal.removeEventListener('abort', onParentAbort);
     }
   });
+}
+
+async function fetchJsonWithRetry(
+  url,
+  { timeoutMs = 12000, retries = 2, signal = null } = {}
+) {
+  let lastError = null;
+
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    if (signal?.aborted) {
+      const abortErr = new Error('Aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+
+    try {
+      const res = await fetchWithTimeout(url, timeoutMs, signal);
+      if (res.ok) {
+        return await res.json();
+      }
+
+      const retryable = res.status === 429 || res.status >= 500;
+      lastError = new Error(`HTTP ${res.status}`);
+      if (!retryable || attempt === retries) {
+        throw lastError;
+      }
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      lastError = err;
+      if (attempt === retries) throw err;
+    }
+
+    await sleep(550 * (attempt + 1), signal);
+  }
+
+  throw lastError || new Error('Request failed');
 }
 
 function parseArchiveDuration(raw) {
@@ -310,11 +364,11 @@ function pickBestMp3FilesFromRelease(files, maxPerRelease = MAX_TRACKS_PER_RELEA
   const candidates = files.filter((f) => {
     if (!f?.name || !/\.mp3$/i.test(f.name)) return false;
     if (f.private === 'true' || f.private === true) return false;
-    if (/_64kb\.mp3$|_vbr\.m3u|sample|preview/i.test(f.name)) return false;
+    if (/_64kb\.mp3$|_vbr\.m3u|sample|preview|excerpt/i.test(f.name)) return false;
+    if (f.format && /64kbps/i.test(String(f.format))) return false;
 
-    // Allow tracks without size metadata, or between 150 KB and 35 MB
     const size = Number(f.size);
-    if (Number.isFinite(size) && size > 0 && (size < 150_000 || size > 35_000_000)) {
+    if (Number.isFinite(size) && size > 0 && (size < 180_000 || size > 35_000_000)) {
       return false;
     }
     return true;
@@ -334,38 +388,48 @@ function pickBestMp3FilesFromRelease(files, maxPerRelease = MAX_TRACKS_PER_RELEA
     unique.push(f);
   }
 
-  // Prefer normal song lengths (20s to 8 min) when duration metadata is available
+  // Prefer normal song lengths (20s to 8 min) and standard VBR/high-bitrate MP3 files
   unique.sort((a, b) => {
     const da = parseArchiveDuration(a.length);
     const db = parseArchiveDuration(b.length);
-    const aGood = da >= 20 && da <= 480 ? 1 : 0;
-    const bGood = db >= 20 && db <= 480 ? 1 : 0;
-    return bGood - aGood;
+    const aGoodDur = da >= 20 && da <= 480 ? 2 : 0;
+    const bGoodDur = db >= 20 && db <= 480 ? 2 : 0;
+    const aVbr = /vbr mp3/i.test(String(a.format || '')) ? 1 : 0;
+    const bVbr = /vbr mp3/i.test(String(b.format || '')) ? 1 : 0;
+    return bGoodDur + bVbr - (aGoodDur + aVbr);
   });
 
   return unique.slice(0, maxPerRelease);
 }
 
-async function queryArchiveDocs(topicClause, page, signal, requireVbrMp3 = true) {
-  const formatClause = requireVbrMp3 ? ' AND format:"VBR MP3"' : '';
+async function queryArchiveDocs(topicClause, page, signal, { strictMusicFilter = true } = {}) {
+  const collectionClause = strictMusicFilter
+    ? '(collection:netlabels OR collection:opensource_audio)'
+    : '(collection:netlabels OR collection:opensource_audio OR collection:audio_music)';
+  const formatClause = strictMusicFilter ? ' AND format:"VBR MP3"' : '';
+  const excludeClause = strictMusicFilter
+    ? ' AND NOT subject:(podcast OR audiobook OR speech OR lecture OR sermon OR interview)'
+    : '';
+
   const query =
-    `mediatype:audio AND (collection:netlabels OR collection:opensource_audio) ` +
-    `AND ${topicClause}${formatClause} AND NOT access-restricted-item:true`;
+    `mediatype:audio AND ${collectionClause} AND ${topicClause}` +
+    `${formatClause}${excludeClause} AND NOT access-restricted-item:true`;
 
   const searchUrl =
     `https://archive.org/advancedsearch.php?q=${encodeURIComponent(query)}` +
     `&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=licenseurl` +
     `&sort[]=downloads+desc&rows=25&page=${page}&output=json`;
 
-  const res = await fetchWithTimeout(searchUrl, 9000, signal);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
+  const data = await fetchJsonWithRetry(searchUrl, {
+    timeoutMs: 12000,
+    retries: 2,
+    signal,
+  });
   return data?.response?.docs || [];
 }
 
 /**
- * Fetches royalty-free tracks from Internet Archive with controlled concurrency.
- * Automatically aborts superseded requests, avoids rate-limiting, and collects ~12 tracks per batch.
+ * Fetches royalty-free tracks from Internet Archive with automatic retries and controlled concurrency.
  */
 export async function fetchOnlineTracksForMood(
   moodId,
@@ -386,7 +450,6 @@ export async function fetchOnlineTracksForMood(
     };
   }
 
-  // Abort any previous in-flight search so requests don't pile up on archive.org
   if (activeOnlineSearchController) {
     activeOnlineSearchController.abort();
   }
@@ -402,11 +465,18 @@ export async function fetchOnlineTracksForMood(
 
   try {
     const topicClause = cleanKw ? `(${cleanKw})` : mood.searchQuery;
-    let docs = await queryArchiveDocs(topicClause, page, signal, true);
+    let docs = [];
 
-    // Fallback without strict "VBR MP3" filter if a custom keyword returned 0 docs
-    if (docs.length === 0 && cleanKw && !signal.aborted) {
-      docs = await queryArchiveDocs(topicClause, page, signal, false);
+    try {
+      docs = await queryArchiveDocs(topicClause, page, signal, { strictMusicFilter: true });
+    } catch (firstErr) {
+      if (signal.aborted) throw firstErr;
+      // Retry with a simpler query if strict filters timed out or returned a server error
+      docs = await queryArchiveDocs(topicClause, page, signal, { strictMusicFilter: false });
+    }
+
+    if (docs.length === 0 && !signal.aborted) {
+      docs = await queryArchiveDocs(topicClause, page, signal, { strictMusicFilter: false });
     }
 
     if (signal.aborted) {
@@ -434,6 +504,8 @@ export async function fetchOnlineTracksForMood(
     const uniqueNew = [];
 
     let docCursor = 0;
+    let metaSuccessCount = 0;
+    let metaFailCount = 0;
 
     async function metadataWorker() {
       while (
@@ -448,10 +520,13 @@ export async function fetchOnlineTracksForMood(
 
         try {
           const metaUrl = `https://archive.org/metadata/${encodeURIComponent(doc.identifier)}/files`;
-          const metaRes = await fetchWithTimeout(metaUrl, 8500, signal);
-          if (!metaRes.ok) continue;
+          const metaJson = await fetchJsonWithRetry(metaUrl, {
+            timeoutMs: 10000,
+            retries: 1,
+            signal,
+          });
+          metaSuccessCount += 1;
 
-          const metaJson = await metaRes.json();
           const files = metaJson?.result || [];
           const pickedFiles = pickBestMp3FilesFromRelease(files, MAX_TRACKS_PER_RELEASE);
           if (pickedFiles.length === 0) continue;
@@ -495,7 +570,7 @@ export async function fetchOnlineTracksForMood(
             });
           }
         } catch {
-          // Skip slow/failed release and continue with next doc
+          if (!signal.aborted) metaFailCount += 1;
         }
       }
     }
@@ -508,21 +583,25 @@ export async function fetchOnlineTracksForMood(
     }
 
     const merged = [...baseTracks, ...uniqueNew];
-    if (merged.length > 0) {
-      onlineCache.set(cacheKey, {
-        tracks: merged,
-        nextPage: page + 1,
-      });
+    // Always advance nextPage when docs were returned so clicking "Load More" never loops on an empty page
+    onlineCache.set(cacheKey, {
+      tracks: merged,
+      nextPage: page + 1,
+    });
+
+    let errorMessage = null;
+    if (merged.length === 0) {
+      errorMessage =
+        metaFailCount > 0 && metaSuccessCount === 0
+          ? 'Internet Archive took too long to respond. Click "Try Again" or use Built-in Mood Synth.'
+          : 'Could not resolve playable MP3 streams on this page. Click "Try Again" or use Built-in Mood Synth.';
     }
 
     return {
       tracks: merged,
       addedCount: uniqueNew.length,
-      hasMore: docs.length >= 15,
-      error:
-        merged.length === 0
-          ? 'Could not resolve playable MP3 streams right now. Try "Try Again" or Built-in Mood Synth.'
-          : null,
+      hasMore: docs.length >= 12,
+      error: errorMessage,
       aborted: false,
     };
   } catch (err) {
@@ -536,7 +615,7 @@ export async function fetchOnlineTracksForMood(
       error:
         err.name === 'AbortError'
           ? 'Online music catalog timed out. Click "Try Again" or use Built-in Mood Synth.'
-          : 'Online music catalog is temporarily busy. Click "Try Again" or use Built-in Mood Synth.',
+          : 'Internet Archive is temporarily busy or unreachable. Click "Try Again" or use Built-in Mood Synth.',
       aborted: false,
     };
   } finally {
@@ -550,8 +629,8 @@ export async function fetchOnlineTracksForMood(
    Built-in Web Audio Procedural Mood Synth (4 Presets/Mood + Infinite Composer)
    ========================================================================== */
 
-const synthTrackCache = new Map(); // presetId -> { track, objectUrl }
-const customSynthListByMood = new Map(); // moodId -> TrackMeta[]
+const synthTrackCache = new Map();
+const customSynthListByMood = new Map();
 let customSynthCounter = 0;
 
 function midiToFreq(midi) {

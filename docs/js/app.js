@@ -1,5 +1,5 @@
 /**
- * MoodReel Entry Point — Iteration 5 (Final Release)
+ * MoodReel Entry Point — Iteration 5.2
  */
 
 import { initTheme } from './theme.js';
@@ -11,7 +11,12 @@ import {
 } from './ui/wizardNav.js';
 import { initStepUpload, renderStepUploadSummary } from './ui/stepUpload.js';
 import { initStepOrganize, renderStepOrganize } from './ui/stepOrganize.js';
-import { initStepMood, renderStepMood, stopAudioPreview } from './ui/stepMood.js';
+import {
+  initStepMood,
+  renderStepMood,
+  syncSelectedTrackUI,
+  stopAudioPreview,
+} from './ui/stepMood.js';
 import {
   initStepExport,
   renderStepExport,
@@ -93,7 +98,19 @@ function bootstrap() {
       renderStepOrganize(state);
     }
 
+    const onlyTrackOrExportChanged = changedKeys.every(
+      (k) => k === 'audioTrack' || k === 'exportResult'
+    );
+
     if (
+      state.currentStep === 3 &&
+      !stepChanged &&
+      !mediaChanged &&
+      onlyTrackOrExportChanged &&
+      changedKeys.includes('audioTrack')
+    ) {
+      syncSelectedTrackUI();
+    } else if (
       moodChanged ||
       (mediaChanged && state.currentStep === 3) ||
       (stepChanged && state.currentStep === 3)

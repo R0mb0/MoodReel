@@ -1,5 +1,9 @@
 /**
- * Step 3 UI — Mood Selector, Expanded Soundtrack Hub (Single-Fetch Fix + Search + Load More + Synth)
+ * Step 3 UI — Mood Selector & Soundtrack Hub (Iteration 5.2)
+ * - Surgical DOM updates on play/pause/loading/selection (never resets scroll position)
+ * - Preserves inner list scroll & page scroll on "Load More" and full re-renders
+ * - Streams previews without forcing crossOrigin (fixes redirect/CORS playback failures on Archive.org)
+ * - Marks truly offline/broken streams as "Unavailable" without losing place
  */
 
 import {
@@ -36,76 +40,219 @@ let onlineTracksState = {
 let previewAudio = null;
 let playingTrackId = null;
 let loadingTrackId = null;
+let activePreviewTrackId = null;
+let previewRequestId = 0;
+let handledErrorRequestId = -1;
+const brokenTrackIds = new Set();
+
+let savedListScrollTop = 0;
+
+function captureListScroll() {
+  const listEl = document.querySelector('#soundtrack-tab-content .track-list-scrollable');
+  if (listEl) {
+    savedListScrollTop = listEl.scrollTop;
+  }
+}
+
+function restoreListScroll() {
+  const listEl = document.querySelector('#soundtrack-tab-content .track-list-scrollable');
+  if (listEl) {
+    listEl.scrollTop = savedListScrollTop;
+  }
+}
+
+function updateSelectedTrackBanner() {
+  const activeBanner = document.getElementById('selected-track-banner');
+  if (!activeBanner) return;
+
+  const selectedTrack = getState().audioTrack;
+  if (!selectedTrack || selectedTrack.source === 'none') {
+    activeBanner.innerHTML = `
+      <span class="audio-status-dot is-muted"></span>
+      <span><strong>Selected soundtrack:</strong> No background music (silent / original clip audio only)</span>
+    `;
+    return;
+  }
+
+  const corsHint =
+    selectedTrack.source === 'online'
+      ? ' • auto-fallback to Built-in Synth if export CORS is blocked'
+      : '';
+
+  activeBanner.innerHTML = `
+    <span class="audio-status-dot"></span>
+    <span>
+      <strong>Selected soundtrack:</strong> ${escapeHtml(selectedTrack.title)}
+      <span class="text-muted">(${escapeHtml(selectedTrack.provider)}) — auto-synced &amp; faded${corsHint}</span>
+    </span>
+  `;
+}
+
+/**
+ * Updates row buttons, selected states, play/loading icons, and unavailable badges IN-PLACE.
+ * Never touches innerHTML of the scrollable list, so scrollTop never jumps.
+ */
+export function syncSelectedTrackUI() {
+  updateSelectedTrackBanner();
+
+  const container = document.getElementById('soundtrack-tab-content');
+  if (!container) return;
+
+  const selectedTrack = getState().audioTrack;
+
+  const noMusicBtn = container.querySelector('[data-action="select-no-music"]');
+  if (noMusicBtn) {
+    noMusicBtn.classList.toggle('is-active-choice', selectedTrack?.source === 'none');
+  }
+
+  const rows = container.querySelectorAll('.track-item[data-track-id]');
+  rows.forEach((row) => {
+    const id = row.dataset.trackId;
+    const isSelected = selectedTrack?.id === id;
+    const isPlaying = playingTrackId === id;
+    const isLoading = loadingTrackId === id;
+    const isBroken = brokenTrackIds.has(id);
+
+    row.classList.toggle('is-selected', isSelected);
+    row.classList.toggle('is-unavailable', isBroken);
+
+    const playBtn = row.querySelector('.track-play-btn');
+    if (playBtn) {
+      playBtn.classList.toggle('is-playing', isPlaying);
+      playBtn.classList.toggle('is-loading', isLoading);
+      playBtn.textContent = isLoading ? '…' : isPlaying ? '■' : '▶';
+      const title = row.dataset.trackTitle || 'track';
+      playBtn.setAttribute(
+        'aria-label',
+        `${isPlaying || isLoading ? 'Stop preview' : 'Play preview'} for ${title}`
+      );
+      playBtn.title = isPlaying || isLoading ? 'Stop preview' : 'Preview track';
+    }
+
+    const useBtn = row.querySelector('button[data-action="choose-track"]');
+    if (useBtn) {
+      useBtn.classList.toggle('btn-primary', isSelected);
+      useBtn.classList.toggle('btn-secondary', !isSelected);
+      useBtn.textContent = isSelected ? 'Selected' : 'Use Track';
+    }
+
+    const badgeEl = row.querySelector('.track-broken-badge');
+    if (badgeEl) {
+      badgeEl.hidden = !isBroken;
+    }
+  });
+}
+
+function updateLoadMoreButtonOnly() {
+  const btn = document.querySelector('#soundtrack-tab-content [data-action="load-more-online"]');
+  if (!btn) return false;
+
+  btn.disabled = onlineTracksState.loadingMore || !onlineTracksState.hasMore;
+  btn.textContent = onlineTracksState.loadingMore
+    ? 'Loading more tracks...'
+    : onlineTracksState.hasMore
+      ? '+ Load More Free Tracks'
+      : 'End of catalog for this query';
+  return true;
+}
+
+function handlePreviewFailure(trackId, reqId) {
+  if (reqId !== previewRequestId || handledErrorRequestId === reqId) return;
+  handledErrorRequestId = reqId;
+
+  if (trackId) {
+    brokenTrackIds.add(trackId);
+  }
+  playingTrackId = null;
+  loadingTrackId = null;
+  activePreviewTrackId = null;
+
+  syncSelectedTrackUI();
+  showToast(
+    'This Archive.org track could not be streamed right now. Marked as Unavailable — try another track or Built-in Mood Synth.',
+    'warning',
+    3800
+  );
+}
 
 function ensurePreviewAudio() {
   if (!previewAudio) {
+    // Do NOT set crossOrigin = 'anonymous' for preview playback:
+    // Archive.org redirects to ia*.us.archive.org nodes that sometimes omit CORS headers.
     previewAudio = new Audio();
-    previewAudio.crossOrigin = 'anonymous';
+    previewAudio.preload = 'auto';
+
     previewAudio.addEventListener('ended', () => {
       playingTrackId = null;
-      renderAudioListOnly();
-    });
-    previewAudio.addEventListener('error', () => {
-      if (playingTrackId) {
-        showToast(
-          'Could not stream this online track. Try another track or a Built-in Mood Synth.',
-          'warning'
-        );
-      }
-      playingTrackId = null;
       loadingTrackId = null;
-      renderAudioListOnly();
+      activePreviewTrackId = null;
+      syncSelectedTrackUI();
+    });
+
+    previewAudio.addEventListener('error', () => {
+      if (!previewAudio.getAttribute('src')) return;
+      if (!activePreviewTrackId) return;
+      handlePreviewFailure(activePreviewTrackId, previewRequestId);
     });
   }
   return previewAudio;
 }
 
 export function stopAudioPreview() {
+  previewRequestId += 1;
+  playingTrackId = null;
+  loadingTrackId = null;
+  activePreviewTrackId = null;
+
   if (previewAudio) {
     previewAudio.pause();
     previewAudio.removeAttribute('src');
-    previewAudio.load();
   }
-  playingTrackId = null;
-  loadingTrackId = null;
 }
 
 async function togglePreviewTrack(track) {
   const audio = ensurePreviewAudio();
 
-  if (playingTrackId === track.id) {
+  // Clicking the currently playing or buffering track stops it cleanly
+  if (playingTrackId === track.id || loadingTrackId === track.id) {
     stopAudioPreview();
-    renderAudioListOnly();
+    syncSelectedTrackUI();
     return;
   }
 
   stopAudioPreview();
+  const myReqId = previewRequestId;
   loadingTrackId = track.id;
-  renderAudioListOnly();
+  activePreviewTrackId = track.id;
+  syncSelectedTrackUI();
 
   try {
     let playableTrack = track;
     if (track.source === 'synth' && !track.url) {
       playableTrack = await generateSynthTrack(track);
+      if (myReqId !== previewRequestId) return;
+
+      // Update object in place if already selected without triggering a list rebuild
       if (getState().audioTrack?.id === playableTrack.id) {
         selectAudioTrack(playableTrack);
       }
     }
 
+    if (myReqId !== previewRequestId) return;
+
     audio.src = playableTrack.url;
     await audio.play();
+
+    if (myReqId !== previewRequestId) return;
+
+    brokenTrackIds.delete(track.id);
     loadingTrackId = null;
     playingTrackId = playableTrack.id;
-    renderAudioListOnly();
+    syncSelectedTrackUI();
   } catch (err) {
+    if (myReqId !== previewRequestId || err?.name === 'AbortError') return;
     console.warn('Audio preview failed:', err);
-    loadingTrackId = null;
-    playingTrackId = null;
-    showToast(
-      'Unable to play this track right now. Try another track or Built-in Studio Synth.',
-      'warning'
-    );
-    renderAudioListOnly();
+    handlePreviewFailure(track.id, myReqId);
   }
 }
 
@@ -113,6 +260,12 @@ async function loadOnlineTracks(
   moodId,
   { keyword = onlineTracksState.keyword, append = false, forceRefresh = false } = {}
 ) {
+  if (!append) {
+    savedListScrollTop = 0;
+  } else {
+    captureListScroll();
+  }
+
   onlineTracksState = {
     ...onlineTracksState,
     moodId,
@@ -122,16 +275,24 @@ async function loadOnlineTracks(
     tracks: append ? onlineTracksState.tracks : [],
     error: null,
   };
-  renderAudioListOnly();
+
+  if (append && updateLoadMoreButtonOnly()) {
+    // Keep existing list untouched while loading next page
+  } else {
+    renderAudioListOnly();
+  }
 
   const { tracks, addedCount, hasMore, error, aborted } = await fetchOnlineTracksForMood(
     moodId,
     { keyword, append, forceRefresh }
   );
 
-  // Ignore superseded requests that were cleanly aborted
   if (aborted) return;
   if (getState().mood !== moodId || onlineTracksState.keyword !== keyword) return;
+
+  if (append) {
+    captureListScroll();
+  }
 
   onlineTracksState = {
     moodId,
@@ -149,7 +310,6 @@ async function loadOnlineTracks(
     showToast('No additional unique tracks on this page — try searching a keyword!', 'info', 2600);
   }
 
-  // Auto-select first available track if none is selected yet
   if (!getState().audioTrack) {
     if (tracks.length > 0) {
       selectAudioTrack(tracks[0]);
@@ -159,24 +319,29 @@ async function loadOnlineTracks(
     }
   }
 
-  renderAudioListOnly();
+  renderAudioListOnly({ preserveScroll: append });
 }
 
 function renderTrackCard(track, isSelected) {
   const isPlaying = playingTrackId === track.id;
   const isLoading = loadingTrackId === track.id;
+  const isBroken = brokenTrackIds.has(track.id);
   const durationBadge = track.duration ? formatDuration(track.duration) : 'Auto-fit';
 
   return `
-    <div class="track-item ${isSelected ? 'is-selected' : ''}">
+    <div
+      class="track-item ${isSelected ? 'is-selected' : ''} ${isBroken ? 'is-unavailable' : ''}"
+      data-track-id="${escapeHtml(track.id)}"
+      data-track-title="${escapeHtml(track.title)}"
+    >
       <button
         type="button"
-        class="track-play-btn ${isPlaying ? 'is-playing' : ''}"
+        class="track-play-btn ${isPlaying ? 'is-playing' : ''} ${isLoading ? 'is-loading' : ''}"
         data-action="preview-track"
         data-track-id="${escapeHtml(track.id)}"
         data-track-source="${track.source}"
-        aria-label="${isPlaying ? 'Stop preview' : 'Play preview'} for ${escapeHtml(track.title)}"
-        title="${isPlaying ? 'Stop preview' : 'Preview track'}"
+        aria-label="${isPlaying || isLoading ? 'Stop preview' : 'Play preview'} for ${escapeHtml(track.title)}"
+        title="${isPlaying || isLoading ? 'Stop preview' : 'Preview track'}"
       >
         ${isLoading ? '…' : isPlaying ? '■' : '▶'}
       </button>
@@ -189,6 +354,7 @@ function renderTrackCard(track, isSelected) {
           <span>${escapeHtml(track.license)}</span>
           <span>•</span>
           <span>${durationBadge}</span>
+          <span class="track-broken-badge" ${isBroken ? '' : 'hidden'}>• Unavailable</span>
         </div>
       </div>
 
@@ -205,30 +371,18 @@ function renderTrackCard(track, isSelected) {
   `;
 }
 
-function renderAudioListOnly() {
+function renderAudioListOnly({ preserveScroll = true } = {}) {
   const container = document.getElementById('soundtrack-tab-content');
-  const activeBanner = document.getElementById('selected-track-banner');
   if (!container) return;
+
+  if (preserveScroll) {
+    captureListScroll();
+  }
+
+  updateSelectedTrackBanner();
 
   const state = getState();
   const selectedTrack = state.audioTrack;
-
-  if (activeBanner) {
-    if (!selectedTrack || selectedTrack.source === 'none') {
-      activeBanner.innerHTML = `
-        <span class="audio-status-dot is-muted"></span>
-        <span><strong>Selected soundtrack:</strong> No background music (silent / original clip audio only)</span>
-      `;
-    } else {
-      activeBanner.innerHTML = `
-        <span class="audio-status-dot"></span>
-        <span>
-          <strong>Selected soundtrack:</strong> ${escapeHtml(selectedTrack.title)}
-          <span class="text-muted">(${escapeHtml(selectedTrack.provider)}) — auto-synced &amp; faded to match video length</span>
-        </span>
-      `;
-    }
-  }
 
   if (activeAudioTab === 'online') {
     const searchBarHtml = `
@@ -324,6 +478,7 @@ function renderAudioListOnly() {
         `;
 
     container.innerHTML = `${searchBarHtml}${listHtml}`;
+    if (preserveScroll) restoreListScroll();
     return;
   }
 
@@ -342,6 +497,7 @@ function renderAudioListOnly() {
         ${synthTracks.map((t) => renderTrackCard(t, selectedTrack?.id === t.id)).join('')}
       </div>
     `;
+    if (preserveScroll) restoreListScroll();
     return;
   }
 
@@ -375,6 +531,9 @@ function renderAudioListOnly() {
 export function renderStepMood(state = getState()) {
   const root = document.getElementById('step-mood-root');
   if (!root) return;
+
+  captureListScroll();
+  const prevPageScroll = window.scrollY;
 
   const activeMood = getMoodProfile(state.mood);
   const plan = buildDirectorPlan(state);
@@ -543,9 +702,11 @@ export function renderStepMood(state = getState()) {
     </div>
   `;
 
-  renderAudioListOnly();
+  renderAudioListOnly({ preserveScroll: true });
+  if (state.currentStep === 3 && prevPageScroll > 0) {
+    window.scrollTo(window.scrollX, prevPageScroll);
+  }
 
-  // Only fetch online tracks when user is actually on Step 3, and only once per mood
   if (
     state.currentStep === 3 &&
     onlineTracksState.moodId !== state.mood &&
@@ -584,7 +745,7 @@ export function initStepMood() {
         const moodId = target.dataset.mood;
         if (moodId && moodId !== getState().mood) {
           stopAudioPreview();
-          // Reset moodId so renderStepMood triggers exactly ONE fetch for the new mood
+          savedListScrollTop = 0;
           onlineTracksState = {
             moodId: null,
             keyword: '',
@@ -603,6 +764,7 @@ export function initStepMood() {
         const nextTab = target.dataset.tab;
         if (nextTab && nextTab !== activeAudioTab) {
           activeAudioTab = nextTab;
+          savedListScrollTop = 0;
           renderStepMood(getState());
         }
         break;
@@ -649,7 +811,8 @@ export function initStepMood() {
       case 'compose-synth': {
         const freshMeta = createCustomSynthVariant(getState().mood);
         showToast(`Composed "${freshMeta.title}"! Click ▶ to listen.`, 'success', 2400);
-        renderAudioListOnly();
+        savedListScrollTop = 0;
+        renderAudioListOnly({ preserveScroll: false });
         break;
       }
 
@@ -737,6 +900,7 @@ export function initStepMood() {
         stopAudioPreview();
         const customTrack = await createCustomAudioTrack(file);
         selectAudioTrack(customTrack);
+        renderAudioListOnly({ preserveScroll: false });
         showToast(`Loaded custom audio: ${customTrack.title}`, 'success');
       } catch (err) {
         showToast(err.message || 'Could not load audio file.', 'danger');
