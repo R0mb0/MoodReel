@@ -1,3 +1,5 @@
+import { t } from './i18n.js';
+
 /**
  * MoodReel MP4 / WebM Native Recording Helper
  * - Detects browser support for native H.264/AAC MP4 recording via MediaRecorder
@@ -106,7 +108,7 @@ export function createSafeMediaRecorder(
   } = {}
 ) {
   if (typeof window === 'undefined' || typeof window.MediaRecorder === 'undefined') {
-    throw new Error('MediaRecorder is not supported in this browser.');
+    throw new Error(t('render.errorRecorder'));
   }
 
   const normalized = String(preferredFormat || 'mp4').toLowerCase() === 'webm' ? 'webm' : 'mp4';

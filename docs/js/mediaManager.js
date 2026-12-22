@@ -5,6 +5,7 @@
  */
 
 import { getState, setState, invalidateExport } from './state.js';
+import { formatNumber, getLocale, t } from './i18n.js';
 
 const THUMB_MAX_SIZE = 160;
 const INGEST_CONCURRENCY = 4;
@@ -39,7 +40,7 @@ export function formatFileSize(bytes) {
     value /= 1024;
     unitIdx += 1;
   }
-  return `${value.toFixed(value >= 10 ? 1 : 2)} ${units[unitIdx]}`;
+  return `${formatNumber(value, value >= 10 ? 1 : 2)} ${units[unitIdx]}`;
 }
 
 export function formatDuration(seconds) {
@@ -47,14 +48,14 @@ export function formatDuration(seconds) {
   const totalSec = Math.round(seconds);
   const mins = Math.floor(totalSec / 60);
   const secs = totalSec % 60;
-  if (mins === 0) return `${seconds < 10 ? seconds.toFixed(1) : totalSec}s`;
+  if (mins === 0) return `${seconds < 10 ? formatNumber(seconds, 1) : totalSec}s`;
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
 export function formatDate(timestamp) {
-  if (!Number.isFinite(timestamp)) return 'Unknown';
+  if (!Number.isFinite(timestamp)) return t('common.unknown');
   const d = new Date(timestamp);
-  return d.toLocaleDateString('en-US', {
+  return d.toLocaleDateString(getLocale(), {
     year: 'numeric',
     month: 'short',
     day: '2-digit',
@@ -62,9 +63,9 @@ export function formatDate(timestamp) {
 }
 
 export function formatDateTime(timestamp) {
-  if (!Number.isFinite(timestamp)) return 'Unknown';
+  if (!Number.isFinite(timestamp)) return t('common.unknown');
   const d = new Date(timestamp);
-  return d.toLocaleString('en-US', {
+  return d.toLocaleString(getLocale(), {
     year: 'numeric',
     month: 'short',
     day: '2-digit',
@@ -424,8 +425,6 @@ export async function importMediaFiles(fileList, { insertAt = null, onProgress =
   if (insertAt !== null && Number.isInteger(insertAt)) {
     const safeIndex = Math.max(0, Math.min(insertAt, nextMedia.length));
     nextMedia.splice(safeIndex, 0, ...results);
-  } else if (nextMedia.length === 0) {
-    nextMedia.push(...results);
   } else {
     nextMedia.push(...results);
   }

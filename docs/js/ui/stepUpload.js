@@ -9,6 +9,7 @@ import {
   formatFileSize,
   escapeHtml,
 } from '../mediaManager.js';
+import { applyTranslations, t } from '../i18n.js';
 import { goToStep, showToast } from './wizardNav.js';
 
 let isIngesting = false;
@@ -20,10 +21,8 @@ function renderUploadShell() {
   root.innerHTML = `
     <div class="panel-card">
       <div class="step-header">
-        <h1 class="step-heading" id="step-1-heading">Upload Your Photos &amp; Videos</h1>
-        <p class="step-subtitle">
-          Drop as many photos and video clips as you want. Everything stays 100% locally inside your browser.
-        </p>
+        <h1 class="step-heading" id="step-1-heading" data-i18n="upload.heading"></h1>
+        <p class="step-subtitle" data-i18n="upload.subtitle"></p>
       </div>
 
       <!-- Hidden Native File Input -->
@@ -41,7 +40,7 @@ function renderUploadShell() {
         class="dropzone"
         role="button"
         tabindex="0"
-        aria-label="Click or drag and drop photos and videos here"
+        data-i18n-aria-label="upload.dropLabel"
       >
         <div class="dropzone-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -50,23 +49,21 @@ function renderUploadShell() {
             <line x1="12" y1="3" x2="12" y2="15"></line>
           </svg>
         </div>
-        <h2 class="dropzone-title">Drag &amp; drop photos and videos here</h2>
-        <p class="dropzone-desc">
-          or <span class="dropzone-link">click to browse your computer</span>
-        </p>
+        <h2 class="dropzone-title" data-i18n="upload.dropTitle"></h2>
+        <p class="dropzone-desc" data-i18n-html="upload.browse.html"></p>
         <div class="dropzone-meta">
           <span>JPG, PNG, WebP, GIF, MP4, WebM, MOV</span>
           <span>•</span>
-          <span>No file count limit</span>
+          <span data-i18n="upload.noLimit"></span>
           <span>•</span>
-          <span>EXIF date auto-detection</span>
+          <span data-i18n="upload.exif"></span>
         </div>
       </div>
 
       <!-- Ingestion Progress Bar -->
       <div id="upload-progress-wrap" class="ingest-progress-wrap" hidden>
         <div class="ingest-progress-head">
-          <span id="upload-progress-label">Analyzing media files...</span>
+          <span id="upload-progress-label"></span>
           <span id="upload-progress-pct">0%</span>
         </div>
         <div class="progress-track">
@@ -83,12 +80,11 @@ function renderUploadShell() {
           <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
           <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
         </svg>
-        <span>
-          <strong>Privacy-first:</strong> Your media is never uploaded to any server. MoodReel reads lightweight thumbnails in memory so you can work with large collections smoothly.
-        </span>
+        <span data-i18n-html="upload.privacy.html"></span>
       </div>
     </div>
   `;
+  applyTranslations(root);
 }
 
 async function handleIncomingFiles(files) {
@@ -101,7 +97,7 @@ async function handleIncomingFiles(files) {
 
   isIngesting = true;
   if (progressWrap) progressWrap.hidden = false;
-  if (progressLabel) progressLabel.textContent = `Processing 0 of ${files.length} files...`;
+  if (progressLabel) progressLabel.textContent = t('common.processing', { done: 0, total: files.length });
   if (progressPct) progressPct.textContent = '0%';
   if (progressBar) progressBar.style.width = '0%';
 
@@ -109,7 +105,7 @@ async function handleIncomingFiles(files) {
     const { added, skipped } = await importMediaFiles(files, {
       onProgress: (done, total) => {
         const pct = Math.round((done / total) * 100);
-        if (progressLabel) progressLabel.textContent = `Processing ${done} of ${total} files...`;
+        if (progressLabel) progressLabel.textContent = t('common.processing', { done, total });
         if (progressPct) progressPct.textContent = `${pct}%`;
         if (progressBar) progressBar.style.width = `${pct}%`;
       },
@@ -117,17 +113,17 @@ async function handleIncomingFiles(files) {
 
     if (added > 0) {
       showToast(
-        `Added ${added} media ${added === 1 ? 'file' : 'files'}.${
-          skipped > 0 ? ` (${skipped} unsupported skipped)` : ''
+        `${t('upload.added', { count: added })}${
+          skipped > 0 ? ` ${t('upload.skipped', { count: skipped })}` : ''
         }`,
         'success'
       );
     } else if (skipped > 0) {
-      showToast('No supported photo or video files were found in your selection.', 'warning');
+      showToast(t('upload.noneSupported'), 'warning');
     }
   } catch (err) {
     console.error('Upload error:', err);
-    showToast('Something went wrong while reading some files.', 'danger');
+    showToast(t('upload.error'), 'danger');
   } finally {
     isIngesting = false;
     if (progressWrap) progressWrap.hidden = true;
@@ -155,7 +151,7 @@ export function renderStepUploadSummary(state = getState()) {
         ? `<img src="${item.thumbUrl}" alt="${escapeHtml(item.name)}" loading="lazy" />`
         : `<span class="thumb-fallback">${item.type === 'video' ? 'VID' : 'IMG'}</span>`;
       const videoBadge =
-        item.type === 'video' ? `<span class="mini-vid-dot" title="Video">▶</span>` : '';
+        item.type === 'video' ? `<span class="mini-vid-dot" title="${t('common.video')}">▶</span>` : '';
       return `<div class="summary-thumb" title="${escapeHtml(item.name)}">${thumbContent}${videoBadge}</div>`;
     })
     .join('');
@@ -167,13 +163,13 @@ export function renderStepUploadSummary(state = getState()) {
   wrap.innerHTML = `
     <div class="upload-summary-top">
       <div class="upload-summary-stats">
-        <span class="summary-pill summary-pill-accent">${stats.total} ${stats.total === 1 ? 'file' : 'files'} ready</span>
-        <span class="summary-stat">${stats.photos} ${stats.photos === 1 ? 'photo' : 'photos'}</span>
-        <span class="summary-stat">${stats.videos} ${stats.videos === 1 ? 'video' : 'videos'}</span>
-        <span class="summary-stat">${formatFileSize(stats.totalBytes)} total</span>
+        <span class="summary-pill summary-pill-accent">${t('upload.ready', { count: stats.total })}</span>
+        <span class="summary-stat">${t('common.photosCount', { count: stats.photos })}</span>
+        <span class="summary-stat">${t('common.videosCount', { count: stats.videos })}</span>
+        <span class="summary-stat">${t('upload.totalSize', { size: formatFileSize(stats.totalBytes) })}</span>
       </div>
       <button type="button" id="btn-upload-go-organize" class="btn btn-primary btn-sm">
-        Organize List &rarr;
+        ${t('upload.organize')} &rarr;
       </button>
     </div>
     <div class="summary-thumb-strip">

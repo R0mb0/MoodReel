@@ -21,18 +21,26 @@ import {
 } from '../moodEngine.js';
 import { getMp4SupportInfo } from '../mp4Support.js';
 import { formatDuration, escapeHtml } from '../mediaManager.js';
+import { moodText, t } from '../i18n.js';
+import { preserveFocus } from './focus.js';
 import { showToast } from './wizardNav.js';
 
 let activeAudioTab = 'online'; // 'online' | 'synth' | 'custom'
-let onlineTracksState = {
-  moodId: null,
-  keyword: '',
-  loading: false,
-  loadingMore: false,
-  hasMore: true,
-  tracks: [],
-  error: null,
-};
+
+function createOnlineTracksState() {
+  return {
+    moodId: null,
+    keyword: '',
+    loading: false,
+    loadingMore: false,
+    hasMore: true,
+    tracks: [],
+    error: null, // translation key
+  };
+}
+
+let onlineTracksState = createOnlineTracksState();
+let searchDraft = null; // text typed in the search box but not submitted yet
 
 let previewAudio = null;
 let playingTrackId = null;
@@ -64,23 +72,26 @@ function updateSelectedTrackBanner() {
 
   const selectedTrack = getState().audioTrack;
   if (!selectedTrack || selectedTrack.source === 'none') {
+    // Without an explicit choice the renderer picks a track by itself: it is not silence
     activeBanner.innerHTML = `
-      <span class="audio-status-dot is-muted"></span>
-      <span><strong>Selected soundtrack:</strong> No background music (silent / original clip audio only)</span>
+      <span class="audio-status-dot ${selectedTrack ? 'is-muted' : ''}"></span>
+      <span><strong>${t('audio.selectedLabel')}</strong> ${t(
+        selectedTrack ? 'audio.selectedNone' : 'audio.selectedAuto'
+      )}</span>
     `;
     return;
   }
 
   const corsHint =
     selectedTrack.source === 'online'
-      ? ' • auto-fallback to Built-in Synth if export CORS is blocked'
+      ? ` • ${t('audio.corsHint')}`
       : '';
 
   activeBanner.innerHTML = `
     <span class="audio-status-dot"></span>
     <span>
-      <strong>Selected soundtrack:</strong> ${escapeHtml(selectedTrack.title)}
-      <span class="text-muted">(${escapeHtml(selectedTrack.provider)}) — auto-synced &amp; faded${corsHint}</span>
+      <strong>${t('audio.selectedLabel')}</strong> ${escapeHtml(selectedTrack.title)}
+      <span class="text-muted">(${escapeHtml(t(selectedTrack.provider))}) — ${t('audio.synced')}${corsHint}</span>
     </span>
   `;
 }
@@ -114,19 +125,16 @@ export function syncSelectedTrackUI() {
       playBtn.classList.toggle('is-playing', isPlaying);
       playBtn.classList.toggle('is-loading', isLoading);
       playBtn.textContent = isLoading ? '…' : isPlaying ? '■' : '▶';
-      const title = row.dataset.trackTitle || 'track';
-      playBtn.setAttribute(
-        'aria-label',
-        `${isPlaying || isLoading ? 'Stop preview' : 'Play preview'} for ${title}`
-      );
-      playBtn.title = isPlaying || isLoading ? 'Stop preview' : 'Preview track';
+      const key = isPlaying || isLoading ? 'audio.stop' : 'audio.play';
+      playBtn.setAttribute('aria-label', t(`${key}Label`, { title: row.dataset.trackTitle }));
+      playBtn.title = t(key);
     }
 
     const useBtn = row.querySelector('button[data-action="choose-track"]');
     if (useBtn) {
       useBtn.classList.toggle('btn-primary', isSelected);
       useBtn.classList.toggle('btn-secondary', !isSelected);
-      useBtn.textContent = isSelected ? 'Selected' : 'Use Track';
+      useBtn.textContent = t(isSelected ? 'audio.selected' : 'audio.use');
     }
 
     const badgeEl = row.querySelector('.track-broken-badge');
@@ -136,16 +144,17 @@ export function syncSelectedTrackUI() {
   });
 }
 
+function getLoadMoreLabel() {
+  if (onlineTracksState.loadingMore) return t('audio.loadingMore');
+  return t(onlineTracksState.hasMore ? 'audio.loadMore' : 'audio.endOfCatalog');
+}
+
 function updateLoadMoreButtonOnly() {
   const btn = document.querySelector('#soundtrack-tab-content [data-action="load-more-online"]');
   if (!btn) return false;
 
   btn.disabled = onlineTracksState.loadingMore || !onlineTracksState.hasMore;
-  btn.textContent = onlineTracksState.loadingMore
-    ? 'Loading more tracks...'
-    : onlineTracksState.hasMore
-      ? '+ Load More Free Tracks'
-      : 'End of catalog for this query';
+  btn.textContent = getLoadMoreLabel();
   return true;
 }
 
@@ -153,6 +162,7 @@ function handlePreviewFailure(trackId, reqId) {
   if (reqId !== previewRequestId || handledErrorRequestId === reqId) return;
   handledErrorRequestId = reqId;
 
+  const isOnline = onlineTracksState.tracks.some((track) => track.id === trackId);
   if (trackId) {
     brokenTrackIds.add(trackId);
   }
@@ -162,7 +172,7 @@ function handlePreviewFailure(trackId, reqId) {
 
   syncSelectedTrackUI();
   showToast(
-    'This Archive.org track could not be streamed right now. Marked as Unavailable — try another track or Built-in Mood Synth.',
+    t(isOnline ? 'audio.previewFailed' : 'audio.previewFailedLocal'),
     'warning',
     3800
   );
@@ -199,6 +209,15 @@ export function stopAudioPreview() {
     previewAudio.pause();
     previewAudio.removeAttribute('src');
   }
+}
+
+/** Forgets the previous project's catalog so the next one gets its own automatic track. */
+export function resetStepMood() {
+  stopAudioPreview();
+  activeAudioTab = 'online';
+  savedListScrollTop = 0;
+  searchDraft = null;
+  onlineTracksState = createOnlineTracksState();
 }
 
 async function togglePreviewTrack(track) {
@@ -251,6 +270,7 @@ async function loadOnlineTracks(
 ) {
   if (!append) {
     savedListScrollTop = 0;
+    searchDraft = null;
   } else {
     captureListScroll();
   }
@@ -294,9 +314,9 @@ async function loadOnlineTracks(
   };
 
   if (append && addedCount > 0) {
-    showToast(`Loaded ${addedCount} more royalty-free tracks!`, 'success', 2200);
+    showToast(t('audio.loadedMore', { count: addedCount }), 'success', 2200);
   } else if (append && addedCount === 0 && !error) {
-    showToast('No additional unique tracks on this page — try searching a keyword!', 'info', 2600);
+    showToast(t('audio.noMoreUnique'), 'info', 2600);
   }
 
   if (!getState().audioTrack) {
@@ -315,7 +335,8 @@ function renderTrackCard(track, isSelected) {
   const isPlaying = playingTrackId === track.id;
   const isLoading = loadingTrackId === track.id;
   const isBroken = brokenTrackIds.has(track.id);
-  const durationBadge = track.duration ? formatDuration(track.duration) : 'Auto-fit';
+  const durationBadge = track.duration ? formatDuration(track.duration) : t('audio.autoFit');
+  const previewKey = isPlaying || isLoading ? 'audio.stop' : 'audio.play';
 
   return `
     <div
@@ -329,8 +350,8 @@ function renderTrackCard(track, isSelected) {
         data-action="preview-track"
         data-track-id="${escapeHtml(track.id)}"
         data-track-source="${track.source}"
-        aria-label="${isPlaying || isLoading ? 'Stop preview' : 'Play preview'} for ${escapeHtml(track.title)}"
-        title="${isPlaying || isLoading ? 'Stop preview' : 'Preview track'}"
+        aria-label="${t(`${previewKey}Label`, { title: escapeHtml(track.title) })}"
+        title="${t(previewKey)}"
       >
         ${isLoading ? '…' : isPlaying ? '■' : '▶'}
       </button>
@@ -338,12 +359,12 @@ function renderTrackCard(track, isSelected) {
       <div class="track-info" data-action="choose-track" data-track-id="${escapeHtml(track.id)}" data-track-source="${track.source}">
         <div class="track-title">${escapeHtml(track.title)}</div>
         <div class="track-meta">
-          <span>${escapeHtml(track.artist)}</span>
+          <span>${escapeHtml(t(track.artist))}</span>
           <span>•</span>
-          <span>${escapeHtml(track.license)}</span>
+          <span>${escapeHtml(t(track.license))}</span>
           <span>•</span>
           <span>${durationBadge}</span>
-          <span class="track-broken-badge" ${isBroken ? '' : 'hidden'}>• Unavailable</span>
+          <span class="track-broken-badge" ${isBroken ? '' : 'hidden'}>• ${t('audio.unavailable')}</span>
         </div>
       </div>
 
@@ -354,16 +375,19 @@ function renderTrackCard(track, isSelected) {
         data-track-id="${escapeHtml(track.id)}"
         data-track-source="${track.source}"
       >
-        ${isSelected ? 'Selected' : 'Use Track'}
+        ${t(isSelected ? 'audio.selected' : 'audio.use')}
       </button>
     </div>
   `;
 }
 
-function renderAudioListOnly({ preserveScroll = true } = {}) {
+function renderAudioListOnly(options) {
   const container = document.getElementById('soundtrack-tab-content');
   if (!container) return;
+  preserveFocus(container, () => renderAudioList(container, options));
+}
 
+function renderAudioList(container, { preserveScroll = true } = {}) {
   if (preserveScroll) {
     captureListScroll();
   }
@@ -381,30 +405,30 @@ function renderAudioListOnly({ preserveScroll = true } = {}) {
             type="search"
             id="online-music-search"
             class="audio-search-input"
-            placeholder="Search any genre or instrument (e.g. piano, guitar, synthwave, jazz, epic)..."
-            value="${escapeHtml(onlineTracksState.keyword)}"
-            aria-label="Search free online music by keyword"
+            placeholder="${t('audio.searchPlaceholder')}"
+            value="${escapeHtml(searchDraft ?? onlineTracksState.keyword)}"
+            aria-label="${t('audio.searchLabel')}"
           />
           ${
             onlineTracksState.keyword
-              ? `<button type="button" class="btn btn-ghost btn-sm" data-action="clear-music-search" title="Reset to mood defaults">✕</button>`
+              ? `<button type="button" class="btn btn-ghost btn-sm" data-action="clear-music-search" title="${t('audio.clearSearch')}" aria-label="${t('audio.clearSearch')}">✕</button>`
               : ''
           }
           <button type="button" class="btn btn-secondary btn-sm" data-action="run-music-search">
-            Search
+            ${t('audio.search')}
           </button>
         </div>
 
         <div class="audio-search-actions">
-          <span class="track-count-pill">${onlineTracksState.tracks.length} tracks</span>
+          <span class="track-count-pill">${t('audio.tracksCount', { count: onlineTracksState.tracks.length })}</span>
           <button
             type="button"
             class="btn btn-ghost btn-sm"
             data-action="refresh-online"
             ${onlineTracksState.loading ? 'disabled' : ''}
-            title="Fetch a shuffled batch of tracks"
+            title="${t('audio.shuffleBatchTitle')}"
           >
-            ↻ Shuffle Batch
+            ↻ ${t('audio.shuffleBatch')}
           </button>
         </div>
       </div>
@@ -416,11 +440,11 @@ function renderAudioListOnly({ preserveScroll = true } = {}) {
         <div class="audio-loading-box">
           <div class="spinner" aria-hidden="true"></div>
           <span>
-            Searching free Creative Commons tracks${
+            ${
               onlineTracksState.keyword
-                ? ` for "<strong>${escapeHtml(onlineTracksState.keyword)}</strong>"`
-                : ` for <strong>${escapeHtml(getMoodProfile(state.mood).name)}</strong>`
-            }...
+                ? t('audio.searchingKeyword.html', { term: escapeHtml(onlineTracksState.keyword) })
+                : t('audio.searchingMood.html', { term: moodText(state.mood, 'name') })
+            }
           </span>
         </div>
       `;
@@ -442,25 +466,21 @@ function renderAudioListOnly({ preserveScroll = true } = {}) {
               data-action="load-more-online"
               ${onlineTracksState.loadingMore || !onlineTracksState.hasMore ? 'disabled' : ''}
             >
-              ${
-                onlineTracksState.loadingMore
-                  ? 'Loading more tracks...'
-                  : onlineTracksState.hasMore
-                    ? '+ Load More Free Tracks'
-                    : 'End of catalog for this query'
-              }
+              ${getLoadMoreLabel()}
             </button>
           </div>
         `
         : `
           <div class="audio-empty-note">
-            <p>${escapeHtml(onlineTracksState.error || 'No online tracks loaded yet.')}</p>
+            <p>${escapeHtml(
+              t(onlineTracksState.error || 'audio.noneLoaded', { keyword: onlineTracksState.keyword })
+            )}</p>
             <div class="custom-audio-actions">
               <button type="button" class="btn btn-secondary btn-sm" data-action="retry-online">
-                Try Again
+                ${t('audio.tryAgain')}
               </button>
               <button type="button" class="btn btn-primary btn-sm" data-action="switch-audio-tab" data-tab="synth">
-                Use Built-in Mood Synth
+                ${t('audio.useSynth')}
               </button>
             </div>
           </div>
@@ -476,10 +496,10 @@ function renderAudioListOnly({ preserveScroll = true } = {}) {
     container.innerHTML = `
       <div class="audio-subbar">
         <span class="audio-subbar-text">
-          Composed locally in your browser with Web Audio API — 100% offline, instant &amp; unlimited.
+          ${t('audio.synthInfo')}
         </span>
         <button type="button" class="btn btn-secondary btn-sm" data-action="compose-synth">
-          ✨ Compose Fresh Track
+          ✨ ${t('audio.compose')}
         </button>
       </div>
       <div class="track-list track-list-scrollable">
@@ -498,17 +518,17 @@ function renderAudioListOnly({ preserveScroll = true } = {}) {
 
     container.innerHTML = `
       <div class="custom-audio-box">
-        <p>Upload your own MP3, WAV, OGG, or M4A soundtrack from your computer, or export without background music.</p>
+        <p>${t('audio.customInfo')}</p>
         <div class="custom-audio-actions">
           <button type="button" class="btn btn-primary btn-sm" data-action="trigger-custom-audio">
-            Choose Audio File
+            ${t('audio.chooseFile')}
           </button>
           <button
             type="button"
             class="btn btn-secondary btn-sm ${selectedTrack?.source === 'none' ? 'is-active-choice' : ''}"
             data-action="select-no-music"
           >
-            No Background Music
+            ${t('audio.noMusic')}
           </button>
         </div>
       </div>
@@ -520,7 +540,10 @@ function renderAudioListOnly({ preserveScroll = true } = {}) {
 export function renderStepMood(state = getState()) {
   const root = document.getElementById('step-mood-root');
   if (!root) return;
+  preserveFocus(root, () => renderMoodContent(root, state));
+}
 
+function renderMoodContent(root, state) {
   captureListScroll();
   const prevPageScroll = window.scrollY;
 
@@ -537,7 +560,7 @@ export function renderStepMood(state = getState()) {
 
   const moodCardsHtml = MOOD_LIST.map((mood) => {
     const isSelected = mood.id === state.mood;
-    const tagsHtml = mood.tags
+    const tagsHtml = moodText(mood.id, 'tags')
       .map((tag) => `<span class="mood-tag">${escapeHtml(tag)}</span>`)
       .join('');
 
@@ -552,11 +575,11 @@ export function renderStepMood(state = getState()) {
       >
         <div class="mood-card-top">
           <span class="mood-emoji" aria-hidden="true">${mood.emoji}</span>
-          <span class="mood-check">${isSelected ? '✓ Active' : ''}</span>
+          <span class="mood-check">${isSelected ? `✓ ${t('moodStep.active')}` : ''}</span>
         </div>
-        <h3 class="mood-title">${escapeHtml(mood.name)}</h3>
-        <p class="mood-tagline">${escapeHtml(mood.tagline)}</p>
-        <div class="mood-pace">${escapeHtml(mood.paceLabel)}</div>
+        <h3 class="mood-title">${moodText(mood.id, 'name')}</h3>
+        <p class="mood-tagline">${moodText(mood.id, 'tagline')}</p>
+        <div class="mood-pace">${moodText(mood.id, 'pace')}</div>
         <div class="mood-tags">${tagsHtml}</div>
       </button>
     `;
@@ -565,9 +588,9 @@ export function renderStepMood(state = getState()) {
   root.innerHTML = `
     <div class="panel-card">
       <div class="step-header">
-        <h1 class="step-heading" id="step-3-heading">Pick Your Mood &amp; Soundtrack</h1>
+        <h1 class="step-heading" id="step-3-heading">${t('moodStep.heading')}</h1>
         <p class="step-subtitle">
-          Choose the atmosphere of your movie. MoodReel pairs matching animations, color grading, pacing, and free music automatically.
+          ${t('moodStep.subtitle')}
         </p>
       </div>
 
@@ -576,8 +599,8 @@ export function renderStepMood(state = getState()) {
       <!-- 1. Mood Selection Grid -->
       <div class="section-block">
         <div class="section-label-row">
-          <h2 class="section-title">1. Select Video Mood</h2>
-          <span class="section-hint">Controls animations, transitions, color tone &amp; pacing</span>
+          <h2 class="section-title">${t('moodStep.selectMood')}</h2>
+          <span class="section-hint">${t('moodStep.selectMoodHint')}</span>
         </div>
         <div class="mood-grid">
           ${moodCardsHtml}
@@ -587,34 +610,37 @@ export function renderStepMood(state = getState()) {
       <!-- 2. Soundtrack Hub -->
       <div class="section-block">
         <div class="section-label-row">
-          <h2 class="section-title">2. Choose Soundtrack</h2>
+          <h2 class="section-title">${t('moodStep.chooseSoundtrack')}</h2>
           <div class="audio-tabs" role="tablist">
             <button
               type="button"
               role="tab"
+              aria-selected="${activeAudioTab === 'online'}"
               class="audio-tab ${activeAudioTab === 'online' ? 'is-active' : ''}"
               data-action="switch-audio-tab"
               data-tab="online"
             >
-              Free Online Music
+              ${t('audio.tabOnline')}
             </button>
             <button
               type="button"
               role="tab"
+              aria-selected="${activeAudioTab === 'synth'}"
               class="audio-tab ${activeAudioTab === 'synth' ? 'is-active' : ''}"
               data-action="switch-audio-tab"
               data-tab="synth"
             >
-              Built-in Mood Synth
+              ${t('audio.tabSynth')}
             </button>
             <button
               type="button"
               role="tab"
+              aria-selected="${activeAudioTab === 'custom'}"
               class="audio-tab ${activeAudioTab === 'custom' ? 'is-active' : ''}"
               data-action="switch-audio-tab"
               data-tab="custom"
             >
-              Upload / Silent
+              ${t('audio.tabCustom')}
             </button>
           </div>
         </div>
@@ -626,68 +652,68 @@ export function renderStepMood(state = getState()) {
       <!-- 3. Format & Director Settings -->
       <div class="section-block">
         <div class="section-label-row">
-          <h2 class="section-title">3. Video Format &amp; Framing</h2>
-          <span class="section-hint">Tailor dimensions and file format for YouTube, WhatsApp, Reels, or PC</span>
+          <h2 class="section-title">${t('moodStep.format')}</h2>
+          <span class="section-hint">${t('moodStep.formatHint')}</span>
         </div>
 
         <div class="settings-grid">
           <div class="setting-field">
-            <label class="setting-label" for="setting-format">Output Format</label>
+            <label class="setting-label" for="setting-format">${t('settings.outputFormat')}</label>
             <select id="setting-format" class="setting-select" data-setting="outputFormat">
-              <option value="mp4" ${outputFormat === 'mp4' ? 'selected' : ''}>MP4 — Universal (WhatsApp / Reels / Mac / PC)</option>
-              <option value="webm" ${outputFormat === 'webm' ? 'selected' : ''}>WebM — Open Web Format (Smaller file)</option>
+              <option value="mp4" ${outputFormat === 'mp4' ? 'selected' : ''}>${t('settings.mp4')}</option>
+              <option value="webm" ${outputFormat === 'webm' ? 'selected' : ''}>${t('settings.webm')}</option>
             </select>
             <span class="setting-note ${outputFormat === 'mp4' ? (mp4Info.supported ? 'is-ok' : 'is-warn') : ''}">
               ${
                 outputFormat === 'mp4'
                   ? mp4Info.supported
-                    ? '✓ Native MP4 recording supported by this browser'
-                    : '⚠ Native MP4 unavailable here — will fall back to WebM'
-                  : 'Open web format; switch to MP4 anytime for universal sharing'
+                    ? t('settings.mp4Ok')
+                    : t('settings.mp4Missing')
+                  : t('settings.webmNote')
               }
             </span>
           </div>
 
           <div class="setting-field">
-            <label class="setting-label" for="setting-aspect">Aspect Ratio</label>
+            <label class="setting-label" for="setting-aspect">${t('settings.aspect')}</label>
             <select id="setting-aspect" class="setting-select" data-setting="aspectRatio">
-              <option value="16:9" ${settings.aspectRatio === '16:9' ? 'selected' : ''}>16:9 — Landscape (YouTube / TV)</option>
-              <option value="9:16" ${settings.aspectRatio === '9:16' ? 'selected' : ''}>9:16 — Vertical (Reels / TikTok)</option>
-              <option value="1:1" ${settings.aspectRatio === '1:1' ? 'selected' : ''}>1:1 — Square (Instagram)</option>
+              <option value="16:9" ${settings.aspectRatio === '16:9' ? 'selected' : ''}>${t('settings.landscape')}</option>
+              <option value="9:16" ${settings.aspectRatio === '9:16' ? 'selected' : ''}>${t('settings.vertical')}</option>
+              <option value="1:1" ${settings.aspectRatio === '1:1' ? 'selected' : ''}>${t('settings.square')}</option>
             </select>
           </div>
 
           <div class="setting-field">
-            <label class="setting-label" for="setting-res">Resolution</label>
+            <label class="setting-label" for="setting-res">${t('settings.resolution')}</label>
             <select id="setting-res" class="setting-select" data-setting="resolution">
-              <option value="720p" ${settings.resolution === '720p' ? 'selected' : ''}>720p HD (Faster render)</option>
-              <option value="1080p" ${settings.resolution === '1080p' ? 'selected' : ''}>1080p Full HD (Sharpest)</option>
+              <option value="720p" ${settings.resolution === '720p' ? 'selected' : ''}>${t('settings.res720')}</option>
+              <option value="1080p" ${settings.resolution === '1080p' ? 'selected' : ''}>${t('settings.res1080')}</option>
             </select>
           </div>
 
           <div class="setting-field">
-            <label class="setting-label" for="setting-fit">Photo Framing</label>
+            <label class="setting-label" for="setting-fit">${t('settings.framing')}</label>
             <select id="setting-fit" class="setting-select" data-setting="fitMode">
-              <option value="blur-backdrop" ${settings.fitMode === 'blur-backdrop' ? 'selected' : ''}>Blurred Backdrop (No cropping)</option>
-              <option value="cover" ${settings.fitMode === 'cover' ? 'selected' : ''}>Fill &amp; Crop (Edge-to-edge)</option>
+              <option value="blur-backdrop" ${settings.fitMode === 'blur-backdrop' ? 'selected' : ''}>${t('settings.blur')}</option>
+              <option value="cover" ${settings.fitMode === 'cover' ? 'selected' : ''}>${t('settings.cover')}</option>
             </select>
           </div>
 
           <div class="setting-field">
-            <label class="setting-label" for="setting-clip-audio">Original Video Clip Audio</label>
-            <select id="setting-clip-audio" class="setting-select" data-setting="videoAudioMode" ${!hasVideos ? 'title="Applies when video clips are included"' : ''}>
-              <option value="mute" ${settings.videoAudioMode === 'mute' ? 'selected' : ''}>Mute clip audio (Music only)</option>
-              <option value="mix" ${settings.videoAudioMode === 'mix' ? 'selected' : ''}>Mix clip audio with music</option>
+            <label class="setting-label" for="setting-clip-audio">${t('settings.clipAudio')}</label>
+            <select id="setting-clip-audio" class="setting-select" data-setting="videoAudioMode" ${!hasVideos ? `title="${t('settings.clipAudioTitle')}"` : ''}>
+              <option value="mute" ${settings.videoAudioMode === 'mute' ? 'selected' : ''}>${t('settings.mute')}</option>
+              <option value="mix" ${settings.videoAudioMode === 'mix' ? 'selected' : ''}>${t('settings.mix')}</option>
             </select>
           </div>
 
           <div class="setting-field">
-            <label class="setting-label" for="setting-max-clip">Max Video Clip Length</label>
+            <label class="setting-label" for="setting-max-clip">${t('settings.maxClip')}</label>
             <select id="setting-max-clip" class="setting-select" data-setting="maxClipDuration">
-              <option value="4" ${Number(settings.maxClipDuration) === 4 ? 'selected' : ''}>Up to 4 seconds / clip</option>
-              <option value="8" ${Number(settings.maxClipDuration) === 8 ? 'selected' : ''}>Up to 8 seconds / clip</option>
-              <option value="15" ${Number(settings.maxClipDuration) === 15 ? 'selected' : ''}>Up to 15 seconds / clip</option>
-              <option value="0" ${Number(settings.maxClipDuration) === 0 ? 'selected' : ''}>Full video clip length</option>
+              <option value="4" ${Number(settings.maxClipDuration) === 4 ? 'selected' : ''}>${t('settings.maxClipSeconds', { seconds: 4 })}</option>
+              <option value="8" ${Number(settings.maxClipDuration) === 8 ? 'selected' : ''}>${t('settings.maxClipSeconds', { seconds: 8 })}</option>
+              <option value="15" ${Number(settings.maxClipDuration) === 15 ? 'selected' : ''}>${t('settings.maxClipSeconds', { seconds: 15 })}</option>
+              <option value="0" ${Number(settings.maxClipDuration) === 0 ? 'selected' : ''}>${t('settings.maxClipFull')}</option>
             </select>
           </div>
         </div>
@@ -696,19 +722,19 @@ export function renderStepMood(state = getState()) {
       <!-- Live Director's Plan Summary -->
       <div class="director-summary">
         <div class="director-summary-main">
-          <div class="director-badge">${activeMood.emoji} Director's Blueprint</div>
+          <div class="director-badge">${activeMood.emoji} ${t('moodStep.blueprint')}</div>
           <div class="director-metrics">
-            <span><strong>${state.media.length}</strong> clips</span>
+            <span><strong>${t('common.clipsCount', { count: state.media.length })}</strong></span>
             <span>•</span>
-            <span>Est. duration: <strong>${formatDuration(plan.totalDuration)}</strong></span>
+            <span>${t('moodStep.estDuration')} <strong>${formatDuration(plan.totalDuration)}</strong></span>
             <span>•</span>
-            <span>Format: <strong>${outputFormat.toUpperCase()}</strong></span>
+            <span>${t('moodStep.formatLabel')} <strong>${outputFormat.toUpperCase()}</strong></span>
             <span>•</span>
-            <span>Variation Seed: <code>#${String(state.seed).slice(-5)}</code></span>
+            <span>${t('moodStep.seedLabel')} <code>#${String(state.seed).slice(-5)}</code></span>
           </div>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" data-action="shuffle-seed" title="Generate a fresh random sequence of transitions and timing">
-          🎲 Shuffle Vibe Seed
+        <button type="button" class="btn btn-secondary btn-sm" data-action="shuffle-seed" title="${t('moodStep.shuffleSeedTitle')}">
+          🎲 ${t('moodStep.shuffleSeed')}
         </button>
       </div>
     </div>
@@ -758,15 +784,8 @@ export function initStepMood() {
         if (moodId && moodId !== getState().mood) {
           stopAudioPreview();
           savedListScrollTop = 0;
-          onlineTracksState = {
-            moodId: null,
-            keyword: '',
-            loading: false,
-            loadingMore: false,
-            hasMore: true,
-            tracks: [],
-            error: null,
-          };
+          searchDraft = null;
+          onlineTracksState = createOnlineTracksState();
           selectMood(moodId);
         }
         break;
@@ -822,7 +841,7 @@ export function initStepMood() {
 
       case 'compose-synth': {
         const freshMeta = createCustomSynthVariant(getState().mood);
-        showToast(`Composed "${freshMeta.title}"! Click ▶ to listen.`, 'success', 2400);
+        showToast(t('audio.composed', { title: freshMeta.title }), 'success', 2400);
         savedListScrollTop = 0;
         renderAudioListOnly({ preserveScroll: false });
         break;
@@ -840,17 +859,17 @@ export function initStepMood() {
 
         if (track.source === 'synth' && !track.url) {
           try {
-            showToast('Preparing Built-in Studio Synth track...', 'info', 1800);
+            showToast(t('audio.preparingSynth'), 'info', 1800);
             const ready = await generateSynthTrack(track);
             selectAudioTrack(ready);
           } catch (err) {
-            showToast(err.message || 'Could not generate synth audio.', 'danger');
+            showToast(err.message || t('audio.synthFailed'), 'danger');
             return;
           }
         } else {
           selectAudioTrack(track);
         }
-        showToast(`Selected soundtrack: ${track.title}`, 'success', 2000);
+        showToast(t('audio.trackSelected', { title: track.title }), 'success', 2000);
         break;
       }
 
@@ -864,28 +883,32 @@ export function initStepMood() {
         stopAudioPreview();
         selectAudioTrack({
           id: 'no_music',
-          title: 'No Background Music',
+          title: '',
           artist: '',
           mood: getState().mood,
           source: 'none',
-          provider: 'Silent',
+          provider: '',
           license: '',
           duration: null,
           url: null,
           objectUrl: null,
           file: null,
         });
-        showToast('Background music disabled.', 'info', 2000);
+        showToast(t('audio.musicDisabled'), 'info', 2000);
         break;
 
       case 'shuffle-seed':
         regenerateSeed();
-        showToast('Generated a fresh procedural pacing & animation seed!', 'info', 2000);
+        showToast(t('moodStep.seedShuffled'), 'info', 2000);
         break;
 
       default:
         break;
     }
+  });
+
+  root.addEventListener('input', (e) => {
+    if (e.target.id === 'online-music-search') searchDraft = e.target.value;
   });
 
   root.addEventListener('keydown', (e) => {
@@ -913,9 +936,9 @@ export function initStepMood() {
         const customTrack = await createCustomAudioTrack(file);
         selectAudioTrack(customTrack);
         renderAudioListOnly({ preserveScroll: false });
-        showToast(`Loaded custom audio: ${customTrack.title}`, 'success');
+        showToast(t('audio.customLoaded', { title: customTrack.title }), 'success');
       } catch (err) {
-        showToast(err.message || 'Could not load audio file.', 'danger');
+        showToast(err.message || t('audio.customFailed'), 'danger');
       }
       return;
     }

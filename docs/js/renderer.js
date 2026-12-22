@@ -12,7 +12,9 @@ import {
   createSeededRng,
   getSynthTrackMetaList,
   generateSynthTrack,
+  getClipOverlap,
 } from './moodEngine.js';
+import { moodText, t } from './i18n.js';
 import {
   createSafeMediaRecorder,
   getExtensionForMimeType,
@@ -38,7 +40,7 @@ export function getCanvasDimensions(aspectRatio, resolution) {
 
 export function selectSupportedMimeType(hasAudio, preferredFormat = 'mp4') {
   if (typeof MediaRecorder === 'undefined') {
-    throw new Error('MediaRecorder API is not supported in this browser.');
+    throw new Error(t('render.errorRecorder'));
   }
 
   const candidates = getOrderedMimeCandidates(preferredFormat, { hasAudio });
@@ -94,12 +96,7 @@ function buildRenderTimeline(state) {
     let overlap = 0;
     if (segments.length > 0) {
       const prev = segments[segments.length - 1];
-      overlap = Math.min(
-        mood.transitionDuration * 0.55,
-        prev.duration * 0.3,
-        itemPlan.duration * 0.3
-      );
-      overlap = Math.max(0.15, overlap);
+      overlap = getClipOverlap(mood, prev.duration, itemPlan.duration);
     }
 
     const startTime = Math.max(0, cursor - overlap);
@@ -199,6 +196,7 @@ class RenderAssetPool {
 
     this.loaded = new Map(); // segmentIndex -> asset object
     this.loading = new Map(); // segmentIndex -> Promise
+    this.disposed = false;
     this.videoBlurScratch = document.createElement('canvas');
     this.videoBlurScratch.width = Math.max(48, Math.round(canvasW / 18));
     this.videoBlurScratch.height = Math.max(48, Math.round(canvasH / 18));
@@ -221,7 +219,12 @@ class RenderAssetPool {
 
     try {
       const asset = await promise;
-      this.loaded.set(segment.index, asset);
+      if (this.disposed) {
+        // Prefetch finished after the render ended or was cancelled: free it right away
+        this._disposeAsset(asset);
+      } else {
+        this.loaded.set(segment.index, asset);
+      }
       return asset;
     } finally {
       this.loading.delete(segment.index);
@@ -249,6 +252,7 @@ class RenderAssetPool {
   }
 
   disposeAll() {
+    this.disposed = true;
     for (const asset of this.loaded.values()) {
       this._disposeAsset(asset);
     }
@@ -718,7 +722,7 @@ async function resolveMusicAudioBuffer(state, audioCtx, onStatus) {
 
   // User explicitly chose silence
   if (track && track.source === 'none') {
-    return { buffer: null, usedTrackTitle: 'No background music', fellBack: false };
+    return { buffer: null, usedTrackTitle: '', status: 'silent' };
   }
 
   // Auto-pick a built-in synth track if nothing was selected yet
@@ -728,7 +732,7 @@ async function resolveMusicAudioBuffer(state, audioCtx, onStatus) {
   }
 
   if (!track) {
-    return { buffer: null, usedTrackTitle: 'No background music', fellBack: false };
+    return { buffer: null, usedTrackTitle: '', status: 'silent' };
   }
 
   const decodeFromBlob = async (blob) => {
@@ -738,29 +742,29 @@ async function resolveMusicAudioBuffer(state, audioCtx, onStatus) {
 
   try {
     if (track.source === 'custom' && track.file) {
-      onStatus?.(`Decoding custom audio "${track.title}"...`);
+      onStatus?.(t('render.decodingCustom', { title: track.title }));
       const buffer = await decodeFromBlob(track.file);
-      return { buffer, usedTrackTitle: track.title, fellBack: false };
+      return { buffer, usedTrackTitle: track.title, status: 'ok' };
     }
 
     if (track.source === 'synth') {
-      onStatus?.(`Synthesizing studio soundtrack "${track.title}"...`);
+      onStatus?.(t('render.synthesizing', { title: track.title }));
       const ready = track.blob ? track : await generateSynthTrack(track);
       const buffer = await decodeFromBlob(ready.blob);
-      return { buffer, usedTrackTitle: ready.title, fellBack: false };
+      return { buffer, usedTrackTitle: ready.title, status: 'ok' };
     }
 
     if (track.source === 'online' && track.url) {
-      onStatus?.(`Downloading soundtrack "${track.title}"...`);
+      onStatus?.(t('render.downloading', { title: track.title }));
       const controller = new AbortController();
       const timeout = window.setTimeout(() => controller.abort(), 14000);
       try {
         const res = await fetch(track.url, { mode: 'cors', signal: controller.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const arr = await res.arrayBuffer();
-        onStatus?.(`Decoding soundtrack "${track.title}"...`);
+        onStatus?.(t('render.decoding', { title: track.title }));
         const buffer = await audioCtx.decodeAudioData(arr);
-        return { buffer, usedTrackTitle: track.title, fellBack: false };
+        return { buffer, usedTrackTitle: track.title, status: 'ok' };
       } finally {
         window.clearTimeout(timeout);
       }
@@ -775,16 +779,16 @@ async function resolveMusicAudioBuffer(state, audioCtx, onStatus) {
     const rng = createSeededRng(state.seed);
     const fallbackMeta = synthList[Math.floor(rng() * synthList.length)] || synthList[0];
     if (fallbackMeta) {
-      onStatus?.(`Online track blocked by CORS — switching to Built-in Synth "${fallbackMeta.title}"...`);
+      onStatus?.(t('render.fallback', { title: fallbackMeta.title }));
       const ready = await generateSynthTrack(fallbackMeta);
       const buffer = await decodeFromBlob(ready.blob);
-      return { buffer, usedTrackTitle: `${ready.title} (Auto Fallback)`, fellBack: true };
+      return { buffer, usedTrackTitle: ready.title, status: 'fallback' };
     }
   } catch (fallbackErr) {
     console.warn('Fallback synth audio failed:', fallbackErr);
   }
 
-  return { buffer: null, usedTrackTitle: 'Silent (Audio unavailable)', fellBack: true };
+  return { buffer: null, usedTrackTitle: '', status: 'unavailable' };
 }
 
 /* ==========================================================================
@@ -815,12 +819,12 @@ export function renderMoodReelVideo(
 
   const promise = (async () => {
     if (!state.media || state.media.length === 0) {
-      throw new Error('No media items available to render.');
+      throw new Error(t('render.errorNoMedia'));
     }
 
     const timeline = buildRenderTimeline(state);
     if (timeline.segments.length === 0 || timeline.totalDuration <= 0) {
-      throw new Error('Timeline has zero duration.');
+      throw new Error(t('render.errorZero'));
     }
 
     const { aspectRatio, resolution, fps = 30, fitMode, videoAudioMode } = state.videoSettings;
@@ -833,7 +837,7 @@ export function renderMoodReelVideo(
     mainCanvas.width = width;
     mainCanvas.height = height;
     const mainCtx = mainCanvas.getContext('2d', { alpha: false });
-    if (!mainCtx) throw new Error('Could not acquire 2D canvas context.');
+    if (!mainCtx) throw new Error(t('render.errorCanvas'));
 
     // Reusable layer canvases for transitions (no per-frame allocation)
     const layerA = document.createElement('canvas');
@@ -867,7 +871,7 @@ export function renderMoodReelVideo(
     }
 
     let musicBuffer = null;
-    let musicMeta = { usedTrackTitle: 'Silent', fellBack: false };
+    let musicMeta = { usedTrackTitle: '', status: 'unavailable' };
     let musicSourceNode = null;
     let musicGainNode = null;
 
@@ -896,7 +900,7 @@ export function renderMoodReelVideo(
       if (isCancelled) throw new DOMException('Render cancelled', 'AbortError');
 
       // 2. Preload first clip (and prefetch second) before starting clock
-      onStatus?.('Loading opening scene...');
+      onStatus?.(t('render.loadingScene'));
       await pool.ensureLoaded(timeline.segments[0]);
       if (timeline.segments[1]) {
         pool.prefetch(timeline.segments[1]);
@@ -976,7 +980,11 @@ export function renderMoodReelVideo(
 
       // 5. Start recording & real-time render loop
       onStatus?.(
-        `Rendering ${timeline.segments.length} scenes (${timeline.mood.name} mood • ${formatInfo.extension.toUpperCase()})...`
+        t('render.start', {
+          count: timeline.segments.length,
+          mood: moodText(timeline.mood.id, 'name'),
+          format: formatInfo.extension.toUpperCase(),
+        })
       );
       recorder.start(250);
 
@@ -1092,7 +1100,11 @@ export function renderMoodReelVideo(
         if (primary.index !== lastReportedClip) {
           lastReportedClip = primary.index;
           onStatus?.(
-            `Rendering clip ${primary.index + 1} of ${timeline.segments.length} — ${primary.mediaItem.name}`
+            t('render.clip', {
+              index: primary.index + 1,
+              total: timeline.segments.length,
+              name: primary.mediaItem.name,
+            })
           );
         }
         onProgress?.({
@@ -1114,6 +1126,11 @@ export function renderMoodReelVideo(
           resolveLoop();
         };
 
+        // Draw at the recording frame rate even on 120/144 Hz displays, where every
+        // extra frame would be wasted work (the stream only captures `fps` frames)
+        const minFrameGap = 1000 / fps - 5;
+        let lastFrameAt = -Infinity;
+
         const tick = () => {
           if (finished) return;
           if (isCancelled) {
@@ -1121,13 +1138,16 @@ export function renderMoodReelVideo(
             return;
           }
 
-          const elapsedSec = (performance.now() - startClock) / 1000;
+          const now = performance.now();
+          const elapsedSec = (now - startClock) / 1000;
           if (elapsedSec >= totalDuration) {
             renderFrameAt(totalDuration);
             finishLoop();
             return;
           }
 
+          if (now - lastFrameAt < minFrameGap) return;
+          lastFrameAt = now;
           renderFrameAt(elapsedSec);
         };
 
@@ -1154,7 +1174,7 @@ export function renderMoodReelVideo(
       }
 
       if (recorder.state === 'recording') {
-        onStatus?.('Finalizing video file...');
+        onStatus?.(t('render.finalizing'));
         recorder.stop();
       }
 
@@ -1181,10 +1201,9 @@ export function renderMoodReelVideo(
         width,
         height,
         clipCount: timeline.segments.length,
-        moodName: timeline.mood.name,
         seed: timeline.seed,
         soundtrackUsed: musicMeta.usedTrackTitle,
-        soundtrackFellBack: musicMeta.fellBack,
+        soundtrackStatus: musicMeta.status,
       };
     } finally {
       if (rafId !== null) cancelAnimationFrame(rafId);

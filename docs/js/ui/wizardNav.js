@@ -3,15 +3,9 @@
  */
 
 import { getState, setState, resetState } from '../state.js';
+import { t } from '../i18n.js';
 
 const TOTAL_STEPS = 4;
-
-const STEP_LABELS = {
-  1: 'Step 1 of 4 — Upload Media',
-  2: 'Step 2 of 4 — Organize & Edit',
-  3: 'Step 3 of 4 — Choose Mood & Music',
-  4: 'Step 4 of 4 — Preview & Export',
-};
 
 let stepValidators = {};
 
@@ -39,7 +33,7 @@ export function showToast(message, type = 'info', durationMs = 3200) {
   }, durationMs);
 }
 
-export function showConfirmDialog({ title, message, confirmText = 'Confirm' }) {
+export function showConfirmDialog({ title, message, confirmText = t('common.confirm') }) {
   return new Promise((resolve) => {
     const modal = document.getElementById('confirm-modal');
     const titleEl = document.getElementById('confirm-modal-title');
@@ -52,6 +46,7 @@ export function showConfirmDialog({ title, message, confirmText = 'Confirm' }) {
       return;
     }
 
+    const previousFocus = document.activeElement;
     titleEl.textContent = title;
     msgEl.textContent = message;
     btnOk.textContent = confirmText;
@@ -63,6 +58,7 @@ export function showConfirmDialog({ title, message, confirmText = 'Confirm' }) {
       btnOk.removeEventListener('click', onOk);
       modal.removeEventListener('click', onBackdrop);
       document.removeEventListener('keydown', onKeyDown);
+      previousFocus?.focus?.({ preventScroll: true });
       resolve(result);
     };
 
@@ -73,6 +69,11 @@ export function showConfirmDialog({ title, message, confirmText = 'Confirm' }) {
     };
     const onKeyDown = (e) => {
       if (e.key === 'Escape') cleanup(false);
+      if (e.key === 'Tab') {
+        // Only two controls: keep focus inside the dialog
+        e.preventDefault();
+        (document.activeElement === btnCancel ? btnOk : btnCancel).focus();
+      }
     };
 
     btnCancel.addEventListener('click', onCancel);
@@ -87,7 +88,7 @@ export function goToStep(targetStep) {
   const state = getState();
 
   if (state.isRendering) {
-    showToast('Please wait until rendering finishes or cancel it first.', 'warning');
+    showToast(t('nav.waitRender'), 'warning');
     return false;
   }
 
@@ -156,12 +157,12 @@ export function renderWizardChrome(state) {
     btnNext.hidden = isLast;
     btnNext.disabled = isRendering;
     if (btnNextLabel) {
-      btnNextLabel.textContent = currentStep === 3 ? 'Generate Video' : 'Next';
+      btnNextLabel.textContent = t(currentStep === 3 ? 'nav.generate' : 'nav.next');
     }
   }
 
   if (statusText) {
-    statusText.textContent = STEP_LABELS[currentStep] || '';
+    statusText.textContent = t(`nav.step${currentStep}.status`);
   }
 }
 
@@ -195,20 +196,19 @@ export function initWizardNav() {
     btnReset.addEventListener('click', async () => {
       const state = getState();
       if (state.isRendering) {
-        showToast('Stop rendering before resetting the project.', 'warning');
+        showToast(t('reset.stopFirst'), 'warning');
         return;
       }
 
       const confirmed = await showConfirmDialog({
-        title: 'Reset project?',
-        message:
-          'This will clear all loaded photos, videos, custom order, mood settings, and generated previews. Your original files on disk will not be affected.',
-        confirmText: 'Yes, Reset',
+        title: t('reset.title'),
+        message: t('reset.message'),
+        confirmText: t('reset.confirm'),
       });
 
       if (confirmed) {
         resetState();
-        showToast('Project reset. Ready for a fresh start!', 'success');
+        showToast(t('reset.done'), 'success');
       }
     });
   }

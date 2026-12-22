@@ -13,6 +13,7 @@ import { getMoodProfile, buildDirectorPlan, pickRemixTrack } from '../moodEngine
 import { getMp4SupportInfo } from '../mp4Support.js';
 import { renderMoodReelVideo } from '../renderer.js';
 import { formatDuration, formatFileSize, escapeHtml } from '../mediaManager.js';
+import { applyTranslations, moodText, t } from '../i18n.js';
 import { goToStep, showToast, showConfirmDialog } from './wizardNav.js';
 
 const MAX_SAVED_TAKES = 4;
@@ -49,7 +50,7 @@ export function resetExportUiFlags() {
 
 function getActiveTake() {
   if (renderTakes.length === 0) return null;
-  return renderTakes.find((t) => t.id === activeTakeId) || renderTakes[0];
+  return renderTakes.find((take) => take.id === activeTakeId) || renderTakes[0];
 }
 
 function pushRenderTake(take) {
@@ -62,6 +63,14 @@ function pushRenderTake(take) {
       URL.revokeObjectURL(evicted.blobUrl);
     }
   }
+}
+
+function getSoundtrackLabel(take) {
+  if (take.soundtrackStatus === 'fallback') {
+    return t('export.autoFallback', { title: take.soundtrackUsed });
+  }
+  if (take.soundtrackStatus === 'unavailable') return t('export.audioUnavailable');
+  return take.soundtrackUsed || t('export.silent');
 }
 
 function buildDownloadFilename(take) {
@@ -81,7 +90,7 @@ function updateLiveProgressUI({ percent, elapsed, total, clipIndex, clipCount })
   if (bar) bar.style.width = `${rounded}%`;
   if (pctEl) pctEl.textContent = `${rounded}%`;
   if (timeEl) timeEl.textContent = `${formatDuration(elapsed)} / ${formatDuration(total)}`;
-  if (badgeEl) badgeEl.textContent = `REC • Clip ${clipIndex} of ${clipCount}`;
+  if (badgeEl) badgeEl.textContent = t('export.recBadge', { index: clipIndex, total: clipCount });
 }
 
 function updateLiveStatusText(message) {
@@ -93,7 +102,7 @@ export async function startVideoRender() {
   const state = getState();
   if (state.isRendering || activeRenderJob) return;
   if (!state.media || state.media.length === 0) {
-    showToast('Add at least one photo or video before rendering.', 'warning');
+    showToast(t('export.needMedia'), 'warning');
     return;
   }
 
@@ -143,10 +152,10 @@ export async function startVideoRender() {
       width: result.width,
       height: result.height,
       moodId: mood.id,
-      moodName: mood.name,
       moodEmoji: mood.emoji,
       seed: result.seed,
       soundtrackUsed: result.soundtrackUsed,
+      soundtrackStatus: result.soundtrackStatus,
       aspectRatio: snapshotState.videoSettings.aspectRatio,
     };
 
@@ -170,18 +179,18 @@ export async function startVideoRender() {
     });
 
     const notes = [];
-    if (result.soundtrackFellBack) {
-      notes.push('used Built-in Mood Synth due to online CORS restriction');
+    if (result.soundtrackStatus === 'fallback') {
+      notes.push(t('export.noteSynth'));
     }
     if (usedFormatFallback) {
-      notes.push('saved as .webm because this browser lacks native MP4 recording');
+      notes.push(t('export.noteWebm'));
     }
 
     if (notes.length > 0) {
-      showToast(`Take #${newTake.number} ready (${notes.join('; ')}).`, 'info', 4800);
+      showToast(t('export.readyNotes', { number: newTake.number, notes: notes.join('; ') }), 'info', 4800);
     } else {
       showToast(
-        `Take #${newTake.number} (.${newTake.extension}) is ready to watch and download!`,
+        t('export.ready', { number: newTake.number, ext: newTake.extension }),
         'success'
       );
     }
@@ -191,12 +200,12 @@ export async function startVideoRender() {
     if (err?.name === 'AbortError') {
       suppressAutoRenderOnce = true;
       setState({ isRendering: false, renderProgress: 0 });
-      showToast('Video rendering cancelled.', 'info', 2400);
+      showToast(t('export.cancelled'), 'info', 2400);
     } else {
       console.error('Render failed:', err);
       suppressAutoRenderOnce = true;
       setState({ isRendering: false, renderProgress: 0 });
-      showToast(err?.message || 'Failed to render video in this browser.', 'danger', 4500);
+      showToast(err?.message || t('export.failed'), 'danger', 4500);
     }
   }
 }
@@ -220,8 +229,8 @@ async function handleRemixVideo() {
 
   showToast(
     swappedTitle
-      ? `Remixing with new animations & "${swappedTitle}"...`
-      : 'Remixing with fresh procedural animations & timing...',
+      ? t('export.remixingTrack', { title: swappedTitle })
+      : t('export.remixing'),
     'info',
     2600
   );
@@ -257,7 +266,11 @@ export function renderStepExport(state = getState()) {
         ? 'stage-square'
         : 'stage-landscape';
 
-  const trackLabel = state.audioTrack?.title || `${mood.name} Auto Synth`;
+  const moodName = moodText(mood.id, 'name');
+  const trackLabel =
+    state.audioTrack?.source === 'none'
+      ? t('export.silent')
+      : state.audioTrack?.title || t('export.autoSynth', { mood: moodName });
   const canSwapMusic =
     state.audioTrack?.source !== 'custom' && state.audioTrack?.source !== 'none';
 
@@ -266,10 +279,10 @@ export function renderStepExport(state = getState()) {
       ? `
       <div class="stale-banner" role="status">
         <div class="stale-banner-text">
-          <strong>Project updated:</strong> You edited your media, order, mood, or settings after Take #${activeTake.number} was created.
+          ${t('export.stale.html', { number: activeTake.number })}
         </div>
         <button type="button" class="btn btn-primary btn-sm" data-action="start-render">
-          ↻ Re-render with Latest Changes
+          ↻ ${t('export.rerender')}
         </button>
       </div>
     `
@@ -282,12 +295,12 @@ export function renderStepExport(state = getState()) {
       <div class="render-studio">
         <div class="render-stage ${aspectClass}">
           <canvas id="render-live-canvas" class="render-live-canvas"></canvas>
-          <div id="render-live-badge" class="render-live-badge">Preparing...</div>
+          <div id="render-live-badge" class="render-live-badge">${t('export.preparing')}</div>
         </div>
 
         <div class="render-progress-card">
           <div class="render-progress-top">
-            <span id="render-status-text" class="render-status-text">Initializing rendering engine...</span>
+            <span id="render-status-text" class="render-status-text">${t('export.initializing')}</span>
             <div class="render-progress-nums">
               <span id="render-progress-time">0s / ${formatDuration(plan.totalDuration)}</span>
               <strong id="render-progress-pct">0%</strong>
@@ -297,12 +310,8 @@ export function renderStepExport(state = getState()) {
             <div id="render-progress-bar" class="progress-fill" style="width: 0%"></div>
           </div>
           <div class="render-progress-footer">
-            <span class="render-tip">
-              Keep this browser tab visible during real-time recording for smooth 30 fps output.
-            </span>
-            <button type="button" class="btn btn-danger btn-sm" data-action="cancel-render">
-              Cancel Render
-            </button>
+            <span class="render-tip" data-i18n="export.keepVisible"></span>
+            <button type="button" class="btn btn-danger btn-sm" data-action="cancel-render" data-i18n="export.cancel"></button>
           </div>
         </div>
       </div>
@@ -316,19 +325,19 @@ export function renderStepExport(state = getState()) {
       renderTakes.length > 1
         ? `
         <div class="takes-bar">
-          <span class="takes-label">Session Variations (click to compare):</span>
+          <span class="takes-label">${t('export.takesLabel')}</span>
           <div class="takes-pills">
             ${renderTakes
               .map(
-                (t) => `
+                (take) => `
               <button
                 type="button"
-                class="take-pill ${t.id === activeTake.id ? 'is-active' : ''}"
+                class="take-pill ${take.id === activeTake.id ? 'is-active' : ''}"
                 data-action="select-take"
-                data-take-id="${t.id}"
-                title="Seed #${String(t.seed).slice(-5)} • ${(t.extension || 'webm').toUpperCase()} • ${escapeHtml(t.soundtrackUsed)}"
+                data-take-id="${take.id}"
+                title="${t('export.seed')} #${String(take.seed).slice(-5)} • ${(take.extension || 'webm').toUpperCase()} • ${escapeHtml(getSoundtrackLabel(take))}"
               >
-                ${t.moodEmoji} Take #${t.number} (${(t.extension || 'webm').toUpperCase()})
+                ${take.moodEmoji} ${t('export.take', { number: take.number })} (${(take.extension || 'webm').toUpperCase()})
               </button>
             `
               )
@@ -341,7 +350,7 @@ export function renderStepExport(state = getState()) {
     const fallbackNoteHtml = activeTake.usedFormatFallback
       ? `
         <div class="format-fallback-note">
-          Saved as <strong>WebM</strong> because this browser doesn't support native MP4 recording (try Chrome, Edge, or Safari for direct <code>.mp4</code> export).
+          ${t('export.fallback.html')}
         </div>
       `
       : '';
@@ -366,7 +375,7 @@ export function renderStepExport(state = getState()) {
           <div class="export-meta-col">
             <div class="export-meta-pills">
               <span class="summary-pill summary-pill-accent">
-                ${activeTake.moodEmoji} Take #${activeTake.number} • ${escapeHtml(activeTake.moodName)}
+                ${activeTake.moodEmoji} ${t('export.take', { number: activeTake.number })} • ${moodText(activeTake.moodId, 'name')}
               </span>
               <span class="summary-stat">${activeTake.width || '—'}×${activeTake.height || '—'}</span>
               <span class="summary-stat">${formatDuration(activeTake.duration)}</span>
@@ -374,9 +383,9 @@ export function renderStepExport(state = getState()) {
               <span class="summary-stat">${extUpper}</span>
             </div>
             <div class="export-track-line">
-              🎵 Soundtrack: <strong>${escapeHtml(activeTake.soundtrackUsed || 'Silent')}</strong>
+              🎵 ${t('export.soundtrack')} <strong>${escapeHtml(getSoundtrackLabel(activeTake))}</strong>
               <span class="prop-sep">•</span>
-              Seed <code>#${String(activeTake.seed).slice(-5)}</code>
+              ${t('export.seed')} <code>#${String(activeTake.seed).slice(-5)}</code>
             </div>
             ${fallbackNoteHtml}
           </div>
@@ -386,16 +395,16 @@ export function renderStepExport(state = getState()) {
               type="button"
               class="btn btn-secondary"
               data-action="remix-video"
-              title="Generate a fresh variation with different transitions, camera motion, and pacing"
+              title="${t('export.remixTitle')}"
             >
-              🎲 Remix Video
+              🎲 ${t('export.remix')}
             </button>
             <a
               href="${activeTake.blobUrl}"
               download="${escapeHtml(filename)}"
               class="btn btn-primary"
             >
-              ⬇ Download (.${activeTake.extension || 'webm'})
+              ⬇ ${t('export.download', { ext: activeTake.extension || 'webm' })}
             </a>
           </div>
         </div>
@@ -410,19 +419,19 @@ export function renderStepExport(state = getState()) {
                 ${!canSwapMusic ? 'disabled' : ''}
               />
               <span>
-                Swap to another matching soundtrack when clicking <strong>Remix</strong>
-                ${!canSwapMusic ? '(locked by custom/silent audio)' : ''}
+                ${t('export.swapMusic.html')}
+                ${!canSwapMusic ? t('export.swapLocked') : ''}
               </span>
             </label>
 
             <label class="inline-format-picker" for="export-format-select">
-              <span>Format for next render:</span>
+              <span>${t('export.nextFormat')}</span>
               <select
                 id="export-format-select"
                 class="setting-select setting-select-compact"
                 data-action="change-output-format"
               >
-                <option value="mp4" ${preferredFormat === 'mp4' ? 'selected' : ''}>MP4${mp4Info.supported ? '' : ' (fallback WebM)'}</option>
+                <option value="mp4" ${preferredFormat === 'mp4' ? 'selected' : ''}>${mp4Info.supported ? 'MP4' : t('export.mp4Fallback')}</option>
                 <option value="webm" ${preferredFormat === 'webm' ? 'selected' : ''}>WebM</option>
               </select>
             </label>
@@ -430,13 +439,13 @@ export function renderStepExport(state = getState()) {
 
           <div class="quick-edit-links">
             <button type="button" class="btn btn-ghost btn-sm" data-action="edit-organize">
-              ← Edit Photos &amp; Order
+              ← ${t('export.editOrganize')}
             </button>
             <button type="button" class="btn btn-ghost btn-sm" data-action="edit-mood">
-              ← Change Mood &amp; Music
+              ← ${t('export.editMood')}
             </button>
             <button type="button" class="btn btn-ghost btn-sm btn-danger-ghost" data-action="start-over">
-              ↺ Start New Project
+              ↺ ${t('export.startNew')}
             </button>
           </div>
         </div>
@@ -446,40 +455,41 @@ export function renderStepExport(state = getState()) {
     bodyHtml = `
       <div class="render-idle-card">
         <div class="render-idle-icon" aria-hidden="true">${mood.emoji}</div>
-        <h2>Ready to render your ${escapeHtml(mood.name)} movie</h2>
+        <h2>${t('export.idleTitle', { mood: moodName })}</h2>
         <p>
-          MoodReel will combine <strong>${state.media.length}</strong> media
-          ${state.media.length === 1 ? 'item' : 'items'} into a
-          <strong>${videoSettings.aspectRatio} (${videoSettings.resolution}) • ${preferredFormat.toUpperCase()}</strong>
-          video (~${formatDuration(plan.totalDuration)}) with procedural animations and
-          <strong>${escapeHtml(trackLabel)}</strong>.
+          ${t('export.idleText.html', {
+            count: state.media.length,
+            format: `${videoSettings.aspectRatio} (${videoSettings.resolution}) • ${preferredFormat.toUpperCase()}`,
+            duration: formatDuration(plan.totalDuration),
+            track: escapeHtml(trackLabel),
+          })}
         </p>
 
         <div class="idle-format-row">
           <label class="inline-format-picker" for="idle-format-select">
-            <span>Output format:</span>
+            <span>${t('export.outputFormat')}</span>
             <select
               id="idle-format-select"
               class="setting-select setting-select-compact"
               data-action="change-output-format"
             >
-              <option value="mp4" ${preferredFormat === 'mp4' ? 'selected' : ''}>MP4 — Universal</option>
-              <option value="webm" ${preferredFormat === 'webm' ? 'selected' : ''}>WebM — Open Format</option>
+              <option value="mp4" ${preferredFormat === 'mp4' ? 'selected' : ''}>${t('export.mp4Universal')}</option>
+              <option value="webm" ${preferredFormat === 'webm' ? 'selected' : ''}>${t('export.webmOpen')}</option>
             </select>
           </label>
           ${
             preferredFormat === 'mp4' && !mp4Info.supported
-              ? `<span class="setting-note is-warn">⚠ Native MP4 unavailable in this browser — will save as WebM</span>`
+              ? `<span class="setting-note is-warn">${t('export.mp4Unavailable')}</span>`
               : ''
           }
         </div>
 
         <div class="empty-table-actions">
           <button type="button" class="btn btn-primary" data-action="start-render">
-            ▶ Start Rendering Video
+            ▶ ${t('export.start')}
           </button>
           <button type="button" class="btn btn-secondary" data-action="edit-mood">
-            ← Adjust Mood &amp; Music
+            ← ${t('export.adjustMood')}
           </button>
         </div>
       </div>
@@ -490,23 +500,22 @@ export function renderStepExport(state = getState()) {
     <div class="panel-card">
       <div class="step-header step-header-inline">
         <div>
-          <h1 class="step-heading" id="step-4-heading">Preview, Remix &amp; Export</h1>
-          <p class="step-subtitle">
-            Every Remix produces a fresh cut from the same photos. Jump back to any step anytime — nothing is lost.
-          </p>
+          <h1 class="step-heading" id="step-4-heading" data-i18n="export.heading"></h1>
+          <p class="step-subtitle" data-i18n="export.subtitle"></p>
         </div>
         <div class="organize-stats-badge">
-          <span>${mood.emoji} <strong>${escapeHtml(mood.name)}</strong></span>
+          <span>${mood.emoji} <strong data-i18n="mood.${mood.id}.name"></strong></span>
           <span>•</span>
           <span>${videoSettings.aspectRatio} ${videoSettings.resolution} • ${preferredFormat.toUpperCase()}</span>
           <span>•</span>
-          <span>${state.media.length} ${state.media.length === 1 ? 'clip' : 'clips'}</span>
+          <span>${t('common.clipsCount', { count: state.media.length })}</span>
         </div>
       </div>
 
       ${bodyHtml}
     </div>
   `;
+  applyTranslations(root);
 }
 
 export function onEnterStepExport() {
@@ -548,7 +557,7 @@ export function initStepExport() {
 
       case 'select-take': {
         const takeId = target.dataset.takeId;
-        const found = renderTakes.find((t) => t.id === takeId);
+        const found = renderTakes.find((take) => take.id === takeId);
         if (found) {
           activeTakeId = found.id;
           renderStepExport(getState());
@@ -566,14 +575,13 @@ export function initStepExport() {
 
       case 'start-over': {
         const confirmed = await showConfirmDialog({
-          title: 'Start a brand-new project?',
-          message:
-            'This will clear all loaded media, mood settings, and generated video takes from memory. Download your favorite video first if you want to keep it!',
-          confirmText: 'Yes, Reset Everything',
+          title: t('export.newTitle'),
+          message: t('export.newMessage'),
+          confirmText: t('export.newConfirm'),
         });
         if (confirmed) {
           resetState();
-          showToast('Project cleared! Ready to upload new photos & videos.', 'success');
+          showToast(t('export.newDone'), 'success');
         }
         break;
       }
@@ -594,7 +602,7 @@ export function initStepExport() {
       updateVideoSettings({ outputFormat: nextFormat });
       if (renderTakes.length > 0) {
         showToast(
-          `Format set to ${nextFormat.toUpperCase()} — click "Re-render" or "Remix Video" to generate it.`,
+          t('export.formatSet', { format: nextFormat.toUpperCase() }),
           'info',
           3200
         );

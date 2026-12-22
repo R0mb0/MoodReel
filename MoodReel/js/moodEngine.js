@@ -7,6 +7,7 @@
  */
 
 import { getState, setState, invalidateExport } from './state.js';
+import { moodText, t } from './i18n.js';
 
 /* ==========================================================================
    Seeded PRNG
@@ -32,12 +33,11 @@ export function pickRandom(list, rng = Math.random) {
    Mood Catalog (Director Profiles)
    ========================================================================== */
 
+// Display texts (name, tagline, pace, tags) live in the locale files under `mood.<id>.*`
 export const MOOD_PROFILES = {
   romantic: {
     id: 'romantic',
-    name: 'Romantic',
     emoji: '💕',
-    tagline: 'Soft dissolves, warm glow, gentle slow zooms',
     accent: '#e11d48',
     slideDurationRange: [3.8, 5.2],
     transitionDuration: 0.95,
@@ -46,8 +46,6 @@ export const MOOD_PROFILES = {
     colorFilter: 'saturate(1.12) sepia(0.14) brightness(1.03) contrast(0.98)',
     vignette: 0.34,
     shakeIntensity: 0,
-    paceLabel: 'Slow (3.8–5.2s / photo)',
-    tags: ['Warm Glow', 'Soft Dissolve', 'Slow Zoom'],
     searchQuery: '(romantic OR piano OR acoustic OR love OR ballad OR strings OR tender)',
     synthPresets: [
       { id: 'synth_romantic_1', title: 'Golden Hour Piano', artist: 'MoodReel Studio', bpm: 74, variant: 0 },
@@ -59,9 +57,7 @@ export const MOOD_PROFILES = {
 
   happy: {
     id: 'happy',
-    name: 'Happy',
     emoji: '☀️',
-    tagline: 'Bright colors, upbeat rhythm, playful slides',
     accent: '#f59e0b',
     slideDurationRange: [2.4, 3.6],
     transitionDuration: 0.55,
@@ -70,8 +66,6 @@ export const MOOD_PROFILES = {
     colorFilter: 'saturate(1.22) brightness(1.05) contrast(1.04)',
     vignette: 0.14,
     shakeIntensity: 0,
-    paceLabel: 'Upbeat (2.4–3.6s / photo)',
-    tags: ['Vibrant', 'Playful Slide', 'Upbeat Rhythm'],
     searchQuery: '(happy OR upbeat OR sunny OR joyful OR pop OR cheerful OR funk)',
     synthPresets: [
       { id: 'synth_happy_1', title: 'Sunlit Groove', artist: 'MoodReel Studio', bpm: 116, variant: 0 },
@@ -83,9 +77,7 @@ export const MOOD_PROFILES = {
 
   action: {
     id: 'action',
-    name: 'Action',
     emoji: '⚡',
-    tagline: 'Fast kinetic cuts, whip-pans, punchy contrast',
     accent: '#2563eb',
     slideDurationRange: [1.5, 2.4],
     transitionDuration: 0.32,
@@ -94,8 +86,6 @@ export const MOOD_PROFILES = {
     colorFilter: 'contrast(1.16) saturate(1.15) brightness(1.02)',
     vignette: 0.28,
     shakeIntensity: 0.35,
-    paceLabel: 'Fast (1.5–2.4s / photo)',
-    tags: ['Whip-Pan', 'Punchy Contrast', 'Kinetic Zoom'],
     searchQuery: '(action OR electronic OR rock OR energetic OR synthwave OR driving OR electro)',
     synthPresets: [
       { id: 'synth_action_1', title: 'Velocity Drive', artist: 'MoodReel Studio', bpm: 132, variant: 0 },
@@ -107,9 +97,7 @@ export const MOOD_PROFILES = {
 
   intense: {
     id: 'intense',
-    name: 'Intense / Raw',
     emoji: '🔥',
-    tagline: 'Hard flashes, camera shake, gritty dark energy',
     accent: '#dc2626',
     slideDurationRange: [1.1, 1.9],
     transitionDuration: 0.24,
@@ -118,8 +106,6 @@ export const MOOD_PROFILES = {
     colorFilter: 'contrast(1.28) saturate(0.88) brightness(0.95)',
     vignette: 0.52,
     shakeIntensity: 0.85,
-    paceLabel: 'Rapid (1.1–1.9s / photo)',
-    tags: ['Flash Cut', 'Camera Shake', 'Gritty Dark'],
     searchQuery: '(dark OR industrial OR metal OR intense OR epic OR aggressive OR drum)',
     synthPresets: [
       { id: 'synth_intense_1', title: 'Iron Pulse', artist: 'MoodReel Studio', bpm: 142, variant: 0 },
@@ -131,9 +117,7 @@ export const MOOD_PROFILES = {
 
   nostalgic: {
     id: 'nostalgic',
-    name: 'Nostalgic',
     emoji: '🎞️',
-    tagline: 'Warm vintage tint, film-fade pacing, dreamy drift',
     accent: '#d97706',
     slideDurationRange: [3.2, 4.6],
     transitionDuration: 0.8,
@@ -142,8 +126,6 @@ export const MOOD_PROFILES = {
     colorFilter: 'sepia(0.28) contrast(1.04) saturate(0.92) brightness(1.01)',
     vignette: 0.42,
     shakeIntensity: 0,
-    paceLabel: 'Measured (3.2–4.6s / photo)',
-    tags: ['Vintage Film', 'Fade to Black', 'Warm Sepia'],
     searchQuery: '(nostalgic OR lofi OR vintage OR acoustic OR folk OR memories OR retro)',
     synthPresets: [
       { id: 'synth_nostalgic_1', title: 'Polaroid Echoes', artist: 'MoodReel Studio', bpm: 84, variant: 0 },
@@ -155,9 +137,7 @@ export const MOOD_PROFILES = {
 
   chill: {
     id: 'chill',
-    name: 'Chill',
     emoji: '🌊',
-    tagline: 'Calm ambient glides, cool tones, smooth fades',
     accent: '#0891b2',
     slideDurationRange: [3.4, 4.8],
     transitionDuration: 0.85,
@@ -166,8 +146,6 @@ export const MOOD_PROFILES = {
     colorFilter: 'saturate(0.96) contrast(1.02) hue-rotate(-6deg) brightness(1.01)',
     vignette: 0.22,
     shakeIntensity: 0,
-    paceLabel: 'Relaxed (3.4–4.8s / photo)',
-    tags: ['Cool Ambient', 'Smooth Glide', 'Crossfade'],
     searchQuery: '(chill OR ambient OR downtempo OR chillout OR relax OR lounge OR dub)',
     synthPresets: [
       { id: 'synth_chill_1', title: 'Midnight Tide', artist: 'MoodReel Studio', bpm: 90, variant: 0 },
@@ -188,10 +166,18 @@ export function getMoodProfile(moodId) {
    Director Plan Estimator
    ========================================================================== */
 
+/** Overlap (in seconds) between two consecutive clips: shared by the estimate and the renderer. */
+export function getClipOverlap(mood, prevDuration, duration) {
+  return Math.max(
+    0.15,
+    Math.min(mood.transitionDuration * 0.55, prevDuration * 0.3, duration * 0.3)
+  );
+}
+
 export function buildDirectorPlan(state = getState()) {
   const mood = getMoodProfile(state.mood);
   const rng = createSeededRng(state.seed);
-  const maxClip = Number(state.videoSettings?.maxClipDuration) || 8;
+  const maxClip = Number(state.videoSettings?.maxClipDuration ?? 8); // 0 => full clip length
   const [minPhotoDur, maxPhotoDur] = mood.slideDurationRange;
 
   const itemsPlan = [];
@@ -228,7 +214,7 @@ export function buildDirectorPlan(state = getState()) {
 
     totalDuration += duration;
     if (i > 0) {
-      totalDuration -= Math.min(mood.transitionDuration * 0.5, duration * 0.25);
+      totalDuration -= getClipOverlap(mood, itemsPlan[i - 1].duration, duration);
     }
   }
 
@@ -371,6 +357,10 @@ function pickBestMp3FilesFromRelease(files, maxPerRelease = MAX_TRACKS_PER_RELEA
     if (Number.isFinite(size) && size > 0 && (size < 180_000 || size > 35_000_000)) {
       return false;
     }
+
+    // Skip jingles and very long recordings (talks, full DJ sets): they are not usable songs
+    const duration = parseArchiveDuration(f.length);
+    if (duration > 0 && (duration < 20 || duration > 600)) return false;
     return true;
   });
 
@@ -408,7 +398,7 @@ async function queryArchiveDocs(topicClause, page, signal, { strictMusicFilter =
     : '(collection:netlabels OR collection:opensource_audio OR collection:audio_music)';
   const formatClause = strictMusicFilter ? ' AND format:"VBR MP3"' : '';
   const excludeClause = strictMusicFilter
-    ? ' AND NOT subject:(podcast OR audiobook OR speech OR lecture OR sermon OR interview)'
+    ? ' AND NOT subject:(podcast OR audiobook OR speech OR lecture OR sermon OR interview OR prayer OR rosary OR catholic OR bible)'
     : '';
 
   const query =
@@ -430,6 +420,7 @@ async function queryArchiveDocs(topicClause, page, signal, { strictMusicFilter =
 
 /**
  * Fetches royalty-free tracks from Internet Archive with automatic retries and controlled concurrency.
+ * `error` is a translation key, resolved by the UI.
  */
 export async function fetchOnlineTracksForMood(
   moodId,
@@ -488,9 +479,7 @@ export async function fetchOnlineTracksForMood(
         tracks: existingEntry?.tracks || [],
         addedCount: 0,
         hasMore: false,
-        error: cleanKw
-          ? `No free tracks matched "${keyword}". Try another keyword or clear the search.`
-          : 'No more online tracks found for this mood.',
+        error: cleanKw ? 'audio.error.noMatch' : 'audio.error.noMore',
         aborted: false,
       };
     }
@@ -533,7 +522,7 @@ export async function fetchOnlineTracksForMood(
 
           const artist = Array.isArray(doc.creator)
             ? doc.creator[0]
-            : doc.creator || 'Creative Commons Artist';
+            : doc.creator || 'track.unknownArtist';
 
           for (const mp3 of pickedFiles) {
             if (uniqueNew.length >= TARGET_TRACKS_PER_BATCH) break;
@@ -547,7 +536,7 @@ export async function fetchOnlineTracksForMood(
               .replace(/^.*\//, '')
               .replace(/\.mp3$/i, '')
               .replace(/^\d+[\s._-]+/, '');
-            const cleanTitle = (mp3.title || fallbackName || doc.title || 'Untitled Track')
+            const cleanTitle = (mp3.title || fallbackName || doc.title || t('track.untitled'))
               .replace(/_/g, ' ')
               .trim();
             const duration = parseArchiveDuration(mp3.length);
@@ -559,7 +548,7 @@ export async function fetchOnlineTracksForMood(
               mood: mood.id,
               source: 'online',
               provider: 'Internet Archive (CC)',
-              license: doc.licenseurl ? 'Creative Commons' : 'Open Audio Archive',
+              license: doc.licenseurl ? 'Creative Commons' : 'track.licenseArchive',
               duration: duration > 0 ? Math.round(duration) : null,
               url: `https://archive.org/download/${encodeURIComponent(doc.identifier)}/${cleanPath
                 .split('/')
@@ -593,8 +582,8 @@ export async function fetchOnlineTracksForMood(
     if (merged.length === 0) {
       errorMessage =
         metaFailCount > 0 && metaSuccessCount === 0
-          ? 'Internet Archive took too long to respond. Click "Try Again" or use Built-in Mood Synth.'
-          : 'Could not resolve playable MP3 streams on this page. Click "Try Again" or use Built-in Mood Synth.';
+          ? 'audio.error.slow'
+          : 'audio.error.noStreams';
     }
 
     return {
@@ -614,8 +603,8 @@ export async function fetchOnlineTracksForMood(
       hasMore: true,
       error:
         err.name === 'AbortError'
-          ? 'Online music catalog timed out. Click "Try Again" or use Built-in Mood Synth.'
-          : 'Internet Archive is temporarily busy or unreachable. Click "Try Again" or use Built-in Mood Synth.',
+          ? 'audio.error.timeout'
+          : 'audio.error.unreachable',
       aborted: false,
     };
   } finally {
@@ -844,8 +833,8 @@ function buildSynthMetaObject(moodId, preset) {
     variant: preset.variant,
     customSeed: preset.customSeed || null,
     source: 'synth',
-    provider: 'Built-in Studio Synth',
-    license: 'Royalty-Free (Generated Locally)',
+    provider: 'track.providerSynth',
+    license: 'track.licenseSynth',
     duration: 24,
     url: cached?.objectUrl || null,
     objectUrl: cached?.objectUrl || null,
@@ -873,8 +862,11 @@ export function createCustomSynthVariant(moodId) {
 
   const meta = {
     id: `synth_gen_${mood.id}_${Date.now()}_${customSynthCounter}`,
-    title: `${mood.name} Composition #${customSynthCounter}`,
-    artist: 'MoodReel Procedural Composer',
+    title: t('track.composition', {
+      mood: moodText(mood.id, 'name'),
+      number: customSynthCounter,
+    }),
+    artist: 'track.composer',
     bpm: Math.max(64, Math.min(158, basePreset.bpm + bpmJitter)),
     variant: Math.floor(rng() * 6),
     customSeed: seed,
@@ -892,7 +884,7 @@ export async function generateSynthTrack(trackMeta) {
 
   const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
   if (!OfflineCtx) {
-    throw new Error('Web Audio OfflineAudioContext is not supported in this browser.');
+    throw new Error(t('audio.synthFailed'));
   }
 
   const sampleRate = 32000;
@@ -1080,7 +1072,7 @@ export async function generateSynthTrack(trackMeta) {
 export function createCustomAudioTrack(file) {
   return new Promise((resolve, reject) => {
     if (!file) {
-      reject(new Error('No audio file provided.'));
+      reject(new Error(t('audio.customFailed')));
       return;
     }
 
@@ -1094,11 +1086,11 @@ export function createCustomAudioTrack(file) {
       resolve({
         id: `custom_${Date.now()}`,
         title: file.name.replace(/\.[^.]+$/, ''),
-        artist: 'Your Local Audio File',
+        artist: 'track.localArtist',
         mood: getState().mood,
         source: 'custom',
-        provider: 'Local File',
-        license: 'User Provided',
+        provider: 'track.providerLocal',
+        license: 'track.licenseLocal',
         duration: Number.isFinite(duration) && duration > 0 ? Math.round(duration) : null,
         url: objectUrl,
         objectUrl,
@@ -1109,7 +1101,7 @@ export function createCustomAudioTrack(file) {
     audio.onloadedmetadata = () => finish(audio.duration);
     audio.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      reject(new Error('Unsupported or unreadable audio file.'));
+      reject(new Error(t('audio.customFailed')));
     };
     audio.src = objectUrl;
   });
@@ -1131,11 +1123,10 @@ export function pickRemixTrack(state = getState()) {
       : [...cachedOnline, ...synthList];
 
   const alternatives = preferredPool.filter((t) => t.id !== current?.id);
-  if (alternatives.length === 0) {
-    return createCustomSynthVariant(moodId);
-  }
-
-  const chosen = alternatives[Math.floor(Math.random() * alternatives.length)];
+  const chosen =
+    alternatives.length > 0
+      ? alternatives[Math.floor(Math.random() * alternatives.length)]
+      : createCustomSynthVariant(moodId);
   selectAudioTrack(chosen);
   return chosen;
 }

@@ -3,6 +3,7 @@
  */
 
 import { initTheme } from './theme.js';
+import { initLanguage, onLanguageChange, t } from './i18n.js';
 import { getState, subscribe } from './state.js';
 import {
   initWizardNav,
@@ -14,6 +15,7 @@ import { initStepOrganize, renderStepOrganize } from './ui/stepOrganize.js';
 import {
   initStepMood,
   renderStepMood,
+  resetStepMood,
   syncSelectedTrackUI,
   stopAudioPreview,
 } from './ui/stepMood.js';
@@ -31,7 +33,7 @@ function registerValidators() {
     if (!state.media || state.media.length === 0) {
       return {
         ok: false,
-        message: 'Please add at least one photo or video before continuing.',
+        message: t('nav.needMedia'),
       };
     }
     return { ok: true };
@@ -43,20 +45,48 @@ function registerValidators() {
     const mediaCheck = requireMedia(state);
     if (!mediaCheck.ok) return mediaCheck;
     if (!state.mood) {
-      return { ok: false, message: 'Please select a mood for your video.' };
+      return { ok: false, message: t('nav.needMood') };
     }
     return { ok: true };
   });
 }
 
+/** Re-renders everything built from JS templates (static markup is handled by i18n.js). */
+function renderAll() {
+  const state = getState();
+  renderWizardChrome(state);
+  renderStepUploadSummary(state);
+  renderStepOrganize(state);
+  renderStepMood(state);
+  renderStepExport(state);
+}
+
+/** The project lives only in memory: avoid losing it to a stray file drop or an accidental reload. */
+function protectProject() {
+  window.addEventListener('dragover', (e) => {
+    if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'none';
+  });
+  window.addEventListener('drop', (e) => {
+    if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+  });
+  window.addEventListener('beforeunload', (e) => {
+    if (getState().media.length > 0) e.preventDefault();
+  });
+}
+
 function bootstrap() {
   initTheme();
+  initLanguage();
   initStepUpload();
   initStepOrganize();
   initStepMood();
   initStepExport();
   registerValidators();
   initWizardNav();
+  protectProject();
+  onLanguageChange(renderAll);
 
   subscribe((state, changedKeys) => {
     renderWizardChrome(state);
@@ -64,7 +94,7 @@ function bootstrap() {
     if (changedKeys.includes('reset')) {
       cancelActiveRender();
       clearRenderTakes();
-      stopAudioPreview();
+      resetStepMood();
       clearSynthCache();
     }
 

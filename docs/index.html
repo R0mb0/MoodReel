@@ -12,7 +12,13 @@
   <!-- Prevent theme flash (FOUC) before CSS loads -->
   <script>
     (function () {
-      const saved = localStorage.getItem('moodreel_theme') || 'auto';
+      let saved = null;
+      try {
+        saved = localStorage.getItem('moodreel_theme');
+      } catch {
+        // Storage blocked: fall back to the system theme
+      }
+      if (saved !== 'light' && saved !== 'dark') saved = 'auto';
       const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       const effective = saved === 'auto' ? (prefersDark ? 'dark' : 'light') : saved;
       document.documentElement.setAttribute('data-theme', effective);
@@ -20,6 +26,7 @@
     })();
   </script>
 
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%234f46e5'/%3E%3Cpath d='M9 7.5 17 12l-8 4.5z' fill='%23fff'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./css/theme.css" />
   <link rel="stylesheet" href="./css/styles.css" />
 </head>
@@ -39,48 +46,57 @@
           </div>
           <div class="brand-text">
             <span class="brand-name">MoodReel</span>
-            <span class="brand-badge">Local &amp; Private</span>
+            <span class="brand-badge" data-i18n="brand.badge">Local &amp; Private</span>
           </div>
         </div>
 
         <div class="header-actions">
-          <button
-            type="button"
-            id="theme-toggle-btn"
-            class="btn btn-ghost btn-sm"
-            aria-label="Toggle color theme"
-            title="Switch theme (Auto / Light / Dark)"
-          >
-            <span id="theme-icon" class="icon-slot" aria-hidden="true"></span>
-            <span id="theme-label">Auto</span>
-          </button>
+          <div id="language-toggle" class="segmented" role="group" aria-label="Language" data-i18n-aria-label="language.group">
+            <button type="button" class="segmented-btn" data-language-option="en" lang="en" aria-pressed="true" aria-label="English" title="English">EN</button>
+            <button type="button" class="segmented-btn" data-language-option="it" lang="it" aria-pressed="false" aria-label="Italiano" title="Italiano">IT</button>
+          </div>
+
+          <div id="theme-toggle" class="segmented" role="group" aria-label="Color theme" data-i18n-aria-label="theme.group">
+            <button type="button" class="segmented-btn" data-theme-option="light" aria-pressed="false" aria-label="Light theme" title="Light theme" data-i18n-aria-label="theme.light" data-i18n-title="theme.light">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path></svg>
+            </button>
+            <button type="button" class="segmented-btn" data-theme-option="auto" aria-pressed="false" aria-label="Automatic theme (follows your system)" title="Automatic theme (follows your system)" data-i18n-aria-label="theme.auto" data-i18n-title="theme.auto">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+            </button>
+            <button type="button" class="segmented-btn" data-theme-option="dark" aria-pressed="false" aria-label="Dark theme" title="Dark theme" data-i18n-aria-label="theme.dark" data-i18n-title="theme.dark">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>
+            </button>
+          </div>
 
           <button
             type="button"
             id="btn-reset-project"
             class="btn btn-ghost btn-sm btn-danger-ghost"
             title="Reset entire project"
+            aria-label="Reset entire project"
+            data-i18n-title="header.resetTitle"
+            data-i18n-aria-label="header.resetTitle"
           >
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
               <path d="M3 3v5h5"></path>
             </svg>
-            <span>Reset</span>
+            <span class="btn-label" data-i18n="header.reset">Reset</span>
           </button>
         </div>
       </div>
     </header>
 
     <!-- Wizard Stepper -->
-    <nav class="stepper-bar" aria-label="Video creation steps">
+    <nav class="stepper-bar" aria-label="Video creation steps" data-i18n-aria-label="nav.label">
       <div class="container">
         <ol class="stepper-list" id="wizard-stepper">
           <li class="stepper-item" data-step="1">
             <button type="button" class="stepper-btn" data-step-target="1">
               <span class="step-index">1</span>
               <span class="step-meta">
-                <span class="step-title">Upload</span>
-                <span class="step-desc">Add photos &amp; videos</span>
+                <span class="step-title" data-i18n="nav.step1.title">Upload</span>
+                <span class="step-desc" data-i18n="nav.step1.desc">Add photos &amp; videos</span>
               </span>
             </button>
           </li>
@@ -88,8 +104,8 @@
             <button type="button" class="stepper-btn" data-step-target="2">
               <span class="step-index">2</span>
               <span class="step-meta">
-                <span class="step-title">Organize</span>
-                <span class="step-desc">Sort, edit &amp; curate</span>
+                <span class="step-title" data-i18n="nav.step2.title">Organize</span>
+                <span class="step-desc" data-i18n="nav.step2.desc">Sort, edit &amp; curate</span>
               </span>
             </button>
           </li>
@@ -97,8 +113,8 @@
             <button type="button" class="stepper-btn" data-step-target="3">
               <span class="step-index">3</span>
               <span class="step-meta">
-                <span class="step-title">Mood &amp; Music</span>
-                <span class="step-desc">Vibe, pace &amp; audio</span>
+                <span class="step-title" data-i18n="nav.step3.title">Mood &amp; Music</span>
+                <span class="step-desc" data-i18n="nav.step3.desc">Vibe, pace &amp; audio</span>
               </span>
             </button>
           </li>
@@ -106,8 +122,8 @@
             <button type="button" class="stepper-btn" data-step-target="4">
               <span class="step-index">4</span>
               <span class="step-meta">
-                <span class="step-title">Preview &amp; Export</span>
-                <span class="step-desc">Render, remix &amp; save</span>
+                <span class="step-title" data-i18n="nav.step4.title">Preview &amp; Export</span>
+                <span class="step-desc" data-i18n="nav.step4.desc">Render, remix &amp; save</span>
               </span>
             </button>
           </li>
@@ -141,7 +157,7 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="15 18 9 12 15 6"></polyline>
           </svg>
-          <span>Back</span>
+          <span data-i18n="nav.back">Back</span>
         </button>
 
         <div class="wizard-status" id="wizard-status-text" aria-live="polite">
@@ -164,11 +180,11 @@
   <!-- Reusable Confirmation Modal -->
   <div id="confirm-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" hidden>
     <div class="modal-card">
-      <h3 id="confirm-modal-title" class="modal-title">Confirm action</h3>
+      <h3 id="confirm-modal-title" class="modal-title" data-i18n="common.confirmAction">Confirm action</h3>
       <p id="confirm-modal-message" class="modal-message"></p>
       <div class="modal-actions">
-        <button type="button" id="confirm-modal-cancel" class="btn btn-secondary">Cancel</button>
-        <button type="button" id="confirm-modal-ok" class="btn btn-danger">Confirm</button>
+        <button type="button" id="confirm-modal-cancel" class="btn btn-secondary" data-i18n="common.cancel">Cancel</button>
+        <button type="button" id="confirm-modal-ok" class="btn btn-danger" data-i18n="common.confirm">Confirm</button>
       </div>
     </div>
   </div>

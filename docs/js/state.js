@@ -94,6 +94,7 @@ export function invalidateExport() {
 }
 
 export function regenerateSeed() {
+  invalidateExport();
   setState({ seed: generateSeed() });
 }
 
